@@ -51,10 +51,6 @@ CSV files open cleanly in Excel, Google Sheets and Numbers (Japanese, Korean and
 
 **Something broke after a Mangago update.** Please [open an issue](https://github.com/epabafree/mangago-backup/issues) and paste the activity log from the panel.
 
-## Upgrading from 2.x
-
-3.0 is a full rewrite. Remove the old "Mangago Ultimate Backup (All-in-One)" script first so you don't get two buttons. Any leftover data from 2.x is cleaned up automatically on first run.
-
 ## License
 
 [MIT](LICENSE) © eppy

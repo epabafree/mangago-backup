@@ -66,13 +66,6 @@
     },
   };
 
-  // Clean up keys left behind by v2.x, which could leave a stale lock and block new runs.
-  [
-    'MGG_ONLY_MANGA_DATA', 'MGG_ONLY_MANGA_STATE', 'MGG_ONLY_MANGA_LOCK_manga',
-    'MGG_LIST_QUEUE', 'MGG_LIST_STATE', 'MGG_LIST_RESULTS', 'MGG_LIST_LOCK_lists',
-    'MGG_LIST_EXPORT_READY', 'MGG_LIST_NAME_MAP', 'MGG_LIST_TOTAL_COUNT', 'MGG_LIST_USER_ID',
-  ].forEach(k => { try { localStorage.removeItem(k); } catch { /* ignore */ } });
-
   let prefs = { ...DEFAULT_PREFS, ...store.get(PREFS_KEY, {}) };
   const savePrefs = () => store.set(PREFS_KEY, prefs);
 
