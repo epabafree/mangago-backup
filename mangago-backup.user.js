@@ -550,16 +550,16 @@
     footer .links { display: flex; align-items: center; gap: 12px; }
     footer a.follow {
       display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
-      background: var(--fg); color: var(--bg); font-weight: 600; transition: transform .12s ease;
+      background: #1DA1F2; color: #fff; font-weight: 600; transition: transform .12s ease, background .12s ease;
     }
-    footer a.follow:hover { color: var(--bg); transform: translateY(-1px); }
+    footer a.follow:hover { color: #fff; background: #0c8ad6; transform: translateY(-1px); }
     [hidden] { display: none !important; }
   `;
 
   const ICON_BOX = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>';
   const ICON_CHECK = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
   const ICON_X = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>';
-  const ICON_X_LOGO = '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>';
+  const ICON_TWITTER = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.953 4.57a10 10 0 01-2.825.775 4.958 4.958 0 002.163-2.723c-.951.555-2.005.959-3.127 1.184a4.92 4.92 0 00-8.384 4.482C7.69 8.095 4.067 6.13 1.64 3.162a4.822 4.822 0 00-.666 2.475c0 1.71.87 3.213 2.188 4.096a4.904 4.904 0 01-2.228-.616v.06a4.923 4.923 0 003.946 4.827 4.996 4.996 0 01-2.212.085 4.936 4.936 0 004.604 3.417 9.867 9.867 0 01-6.102 2.105c-.39 0-.779-.023-1.17-.067a13.995 13.995 0 007.557 2.209c9.053 0 13.998-7.496 13.998-13.985 0-.21 0-.42-.015-.63A9.935 9.935 0 0024 4.59z"/></svg>';
   const ICON_DL = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 21h16"/></svg>';
 
   const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -644,7 +644,7 @@
           <footer>
             <span>v${VERSION} · by <a href="https://twitter.com/epppyyy" target="_blank" rel="noopener">eppy</a></span>
             <span class="links">
-              <a class="follow" href="https://twitter.com/epppyyy" target="_blank" rel="noopener" title="Follow eppy on X / Twitter">${ICON_X_LOGO}<span>Follow @epppyyy</span></a>
+              <a class="follow" href="https://twitter.com/epppyyy" target="_blank" rel="noopener" title="Follow eppy (@epppyyy) on Twitter">${ICON_TWITTER}<span>Follow on Twitter</span></a>
               <a href="${REPO_URL}" target="_blank" rel="noopener">GitHub ↗</a>
             </span>
           </footer>
