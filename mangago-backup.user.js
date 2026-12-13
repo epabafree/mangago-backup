@@ -547,12 +547,19 @@
       font-size: 11.5px; color: var(--muted); background: var(--bg2); }
     footer a { color: var(--muted); text-decoration: none; }
     footer a:hover { color: var(--accent); }
+    footer .links { display: flex; align-items: center; gap: 12px; }
+    footer a.follow {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+      background: var(--fg); color: var(--bg); font-weight: 600; transition: transform .12s ease;
+    }
+    footer a.follow:hover { color: var(--bg); transform: translateY(-1px); }
     [hidden] { display: none !important; }
   `;
 
   const ICON_BOX = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>';
   const ICON_CHECK = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
   const ICON_X = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+  const ICON_X_LOGO = '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>';
   const ICON_DL = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 21h16"/></svg>';
 
   const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -636,7 +643,10 @@
 
           <footer>
             <span>v${VERSION} · by <a href="https://twitter.com/epppyyy" target="_blank" rel="noopener">eppy</a></span>
-            <a href="${REPO_URL}" target="_blank" rel="noopener">GitHub ↗</a>
+            <span class="links">
+              <a class="follow" href="https://twitter.com/epppyyy" target="_blank" rel="noopener" title="Follow eppy on X / Twitter">${ICON_X_LOGO}<span>Follow @epppyyy</span></a>
+              <a href="${REPO_URL}" target="_blank" rel="noopener">GitHub ↗</a>
+            </span>
           </footer>
         </section>
       </div>`;
