@@ -1507,5 +1507,6 @@
 
   const ui = buildUI();
   if (!SITE) injectProfileButton(ui);
+  if (window.__MGGB_AUTO_OPEN__) ui.open(); // opened from the website's bookmarklet
 
 })();
