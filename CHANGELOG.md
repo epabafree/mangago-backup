@@ -2,6 +2,7 @@
 
 ## 3.1.0 — 2026-12-15
 
+- **New website:** back up any public profile at epabafree.github.io/mangago-backup with no install. It runs the same engine as the userscript.
 - **One Excel file** instead of separate CSV/JSON downloads, with a sheet for each section, a Summary sheet, frozen headers, filters and clickable links.
 - **New: albums and every photo in them** (caption, photo page, full-size image link).
 - **New: topics you've posted, with their replies.**

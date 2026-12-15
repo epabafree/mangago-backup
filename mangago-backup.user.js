@@ -20,15 +20,20 @@
 (() => {
   'use strict';
 
-  if (window.top !== window.self) return;
+  // Website mode: the hosted page sets window.__MGGB_SITE__ = { proxy, mount } before loading this file.
+  const SITE = (typeof window.__MGGB_SITE__ === 'object' && window.__MGGB_SITE__) || null;
+
+  if (!SITE && window.top !== window.self) return;
   if (window.__mangagoBackupLoaded) return;
   window.__mangagoBackupLoaded = true;
 
   const VERSION = '3.1.0';
   const REPO_URL = 'https://github.com/epabafree/mangago-backup';
-  const TWITTER_URL = 'https://twitter.com/epppyyy';
-  const UID = location.pathname.match(/^\/home\/people\/(\d+)/)?.[1];
-  if (!UID) return;
+  const TWITTER_URL = 'https://x.com/epppyyy';
+  const SITE_URL = 'https://epabafree.github.io/mangago-backup/';
+  const ORIGIN = SITE ? 'https://www.mangago.me' : location.origin;
+  let UID = SITE ? '' : location.pathname.match(/^\/home\/people\/(\d+)/)?.[1];
+  if (!SITE && !UID) return;
 
   /* ==========================================================================
    * Config & persistence
@@ -48,7 +53,7 @@
 
   const MAX_PAGES = 2000; // hard safety cap per collection
   const PREFS_KEY = 'mggb:prefs';
-  const LAST_KEY = `mggb:last:${UID}`;
+  const lastKey = () => `mggb:last:${UID}`;
 
   const DEFAULT_PREFS = {
     want: true, reading: true, read: true, lists: true,
@@ -83,7 +88,7 @@
   const toInt = s => { const n = parseInt(String(s ?? '').replace(/[^\d]/g, ''), 10); return Number.isFinite(n) ? n : ''; };
   const absUrl = href => {
     if (!href || /^(javascript:|data:)/i.test(href)) return '';
-    try { return new URL(href, location.origin).href; } catch { return href; }
+    try { return new URL(href, ORIGIN).href; } catch { return href; }
   };
   const pad = n => String(n).padStart(2, '0');
   const localStamp = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -169,10 +174,17 @@
    * parsed with DOMParser, so the tab never navigates away.
    * ======================================================================== */
 
+  /** Where to request a Mangago page: directly (userscript) or through the website's proxy. */
+  function requestUrl(path) {
+    const u = new URL(path, ORIGIN);
+    if (!SITE) return u.href;
+    return `${String(SITE.proxy).replace(/\/+$/, '')}/?path=${encodeURIComponent(u.pathname + u.search)}`;
+  }
+
   async function fetchDoc(path, signal, attempt = 0) {
     let res;
     try {
-      res = await fetch(absUrl(path), { credentials: 'include', signal, cache: 'no-store' });
+      res = await fetch(requestUrl(path), SITE ? { signal, cache: 'no-store' } : { credentials: 'include', signal, cache: 'no-store' });
     } catch (e) {
       if (isAbort(e)) throw e;
       if (attempt < 4) { await sleep(1000 * 2 ** attempt, signal); return fetchDoc(path, signal, attempt + 1); }
@@ -182,7 +194,12 @@
       await sleep(1500 * 2 ** attempt, signal);
       return fetchDoc(path, signal, attempt + 1);
     }
-    if (!res.ok) throw new Error(`HTTP ${res.status} loading ${path}`);
+    if (!res.ok) {
+      if (SITE && (res.status === 403 || res.status === 503) && res.headers.get('X-Upstream-Status')) {
+        throw new Error(`Mangago refused the website's request (HTTP ${res.status}). Try again later, or use the userscript.`);
+      }
+      throw new Error(`HTTP ${res.status} loading ${path}`);
+    }
     return new DOMParser().parseFromString(await res.text(), 'text/html');
   }
 
@@ -696,7 +713,8 @@
     kv('User ID', data.user.id, { a: 6 });
     kv('Profile', data.user.profileUrl, { a: 6, b: 0 });
     kv('Backed up', data.exportedAtLocal, { a: 6 });
-    kv('Made with', `Mangago Backup ${VERSION} · ${REPO_URL}`, { a: 6 });
+    kv('Backed up via', data.source, { a: 6 });
+    kv('Made with', `Mangago Backup ${VERSION} by eppy · ${TWITTER_URL}`, { a: 6 });
     if (data.partial) kv('Note', 'This backup was stopped early and is incomplete.', { a: 6 });
     sum.push({});
     sum.push({ a: 'Section', b: 'Saved', c: 'Profile shows', d: 'Check', __style: { a: 6, b: 6, c: 6, d: 6 } });
@@ -786,11 +804,14 @@
 
   async function runBackup(ui) {
     if (running) return;
+    if (SITE) UID = ui.getProfileId();
+    if (!UID) return;
     const controller = new AbortController();
     running = { controller };
 
     const data = {
       user: { id: UID, name: '', profileUrl: absUrl(`/home/people/${UID}/home/`) },
+      source: SITE ? 'website (public data only)' : 'userscript',
       exportedAt: new Date().toISOString(),
       exportedAtLocal: localStamp(),
       sections: {},
@@ -956,7 +977,15 @@
         const prof = parseProfile(home);
         data.user.name = prof.name;
         data.expected = prof.counts;
-      } catch (e) { if (isAbort(e)) throw e; ui.log('Could not read profile summary; skipping completeness check.', 'warn'); }
+        ui.setUser(prof.name);
+        if (SITE && !prof.name && !Object.keys(prof.counts).length) {
+          throw new Error(`No public profile found for #${UID}. Check the link or ID.`);
+        }
+      } catch (e) {
+        if (isAbort(e) || (SITE && /No public profile|refused/.test(e.message))) throw e;
+        if (SITE && /HTTP 404/.test(e.message)) throw new Error(`No public profile found for #${UID}. Check the link or ID.`);
+        ui.log('Could not read profile summary; skipping completeness check.', 'warn');
+      }
 
       for (let t = 0; t < tasks.length; t++) {
         ctx.check();
@@ -975,7 +1004,7 @@
       data.checks = buildChecks(data);
       const total = data.checks.reduce((n, r) => n + (Number.isFinite(r.saved) ? r.saved : 0), 0);
       if (!total) {
-        ui.setStatus(finished ? 'Nothing found to back up.' : 'Backup stopped before anything was saved.');
+        ui.setStatus(finished ? 'Nothing found to back up.' : (data.errors[data.errors.length - 1] || 'Backup stopped before anything was saved.'));
         if (finished) ui.log('No items found. If your shelves are private, make sure you are logged in.', 'warn');
       } else {
         ui.setStatus('Building your Excel workbook…');
@@ -984,7 +1013,7 @@
         const file = { blob, name: `mangago-backup-${who}-${today()}${data.partial ? '-partial' : ''}.xlsx`, count: total };
         const missing = data.checks.filter(r => r.expected !== '' && r.saved < r.expected).length;
         if (finished) {
-          store.set(LAST_KEY, { at: data.exportedAt, total });
+          store.set(lastKey(), { at: data.exportedAt, total });
           ui.setStatus(data.errors.length
             ? `Done with ${data.errors.length} problem${data.errors.length > 1 ? 's' : ''} — ${total} items saved`
             : missing ? `Done — ${total} items saved (see Summary sheet: ${missing} section${missing > 1 ? 's' : ''} short)` : `Done — ${total} items backed up`);
@@ -1009,7 +1038,7 @@
    * ======================================================================== */
 
   const STYLES = `
-    :host { all: initial; }
+    :host { all: initial; display: block; }
     * { box-sizing: border-box; }
     .root {
       --bg: #ffffff; --bg2: #f6f5f3; --fg: #1d1b19; --muted: #6f6a64; --line: #e6e2dc;
@@ -1101,6 +1130,7 @@
     .status { font-size: 12.5px; min-height: 18px; }
     .meta { font-size: 12px; color: var(--muted); }
 
+    .files { display: grid; gap: 8px; }
     .file {
       display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 10px;
       background: color-mix(in srgb, var(--accent) 7%, var(--bg)); text-align: left; width: 100%;
@@ -1129,6 +1159,33 @@
       background: #1DA1F2; color: #fff; font-weight: 600; transition: transform .12s ease, background .12s ease;
     }
     footer a.follow:hover { color: #fff; background: #0c8ad6; transform: translateY(-1px); }
+    .profile-field { display: grid; gap: 6px; }
+    .profile-field input {
+      width: 100%; font: inherit; font-size: 14px; color: var(--fg); background: var(--bg);
+      border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; outline: none;
+    }
+    .profile-field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
+    .profile-field .hint { font-size: 12px; color: var(--muted); }
+    .profile-field .hint.ok { color: #2f8f5b; }
+    .profile-field .hint.bad { color: var(--err); }
+
+    .thanks {
+      display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px;
+      background: color-mix(in srgb, #1DA1F2 10%, var(--bg)); border: 1px solid color-mix(in srgb, #1DA1F2 35%, var(--line));
+      font-size: 12.5px;
+    }
+    .thanks .grow { flex: 1; min-width: 0; }
+    .thanks b { display: block; font-size: 13px; }
+    .thanks a.follow-lg {
+      display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; flex: none;
+      background: #1DA1F2; color: #fff; font-weight: 700; text-decoration: none;
+    }
+    .thanks a.follow-lg:hover { background: #0c8ad6; }
+
+    .panel.embedded {
+      position: relative; right: auto; bottom: auto; width: 100%; max-width: none; max-height: none;
+      transform: none; z-index: auto;
+    }
     [hidden] { display: none !important; }
   `;
 
@@ -1152,24 +1209,31 @@
     const host = document.createElement('div');
     host.id = 'mangago-backup-root';
     const shadow = host.attachShadow({ mode: 'open' });
-    const name = parseProfile(document).name;
+    const name = SITE ? '' : parseProfile(document).name;
+    const subtitle = SITE ? 'Public profiles only · runs in your browser' : `${name ? escapeHtml(name) + ' · ' : ''}user #${UID}`;
 
     shadow.innerHTML = `
       <style>${STYLES}</style>
       <div class="root">
-        <button class="launcher" type="button" aria-label="Open Mangago Backup">${ICON_BOX}<span>Backup</span><span class="dot"></span></button>
+        <button class="launcher" type="button" aria-label="Open Mangago Backup"${SITE ? ' hidden' : ''}>${ICON_BOX}<span>Backup</span><span class="dot"></span></button>
 
-        <section class="panel hidden" role="dialog" aria-label="Mangago Backup">
+        <section class="panel ${SITE ? 'embedded' : 'hidden'}" role="${SITE ? 'region' : 'dialog'}" aria-label="Mangago Backup">
           <header>
             <div class="logo">${ICON_BOX}</div>
             <div class="titles">
               <div class="title">Mangago Backup</div>
-              <div class="subtitle">${name ? escapeHtml(name) + ' · ' : ''}user #${UID}</div>
+              <div class="subtitle">${subtitle}</div>
             </div>
-            <button class="icon-btn close" type="button" aria-label="Close">${ICON_X}</button>
+            <button class="icon-btn close" type="button" aria-label="Close"${SITE ? ' hidden' : ''}>${ICON_X}</button>
           </header>
 
           <div class="body">
+            ${SITE ? `
+            <div class="profile-field">
+              <label class="section-label" for="mggb-profile">Mangago profile</label>
+              <input id="mggb-profile" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Paste a profile link or user ID">
+              <div class="hint" aria-live="polite">Like https://www.mangago.me/home/people/1234567/home/</div>
+            </div>` : ''}
             <div>
               <div class="section-head">
                 <span class="section-label">Manga</span>
@@ -1231,7 +1295,7 @@
         </section>
       </div>`;
 
-    document.body.appendChild(host);
+    (SITE?.mount || document.body).appendChild(host);
 
     const $ = sel => shadow.querySelector(sel);
     const $$ = sel => [...shadow.querySelectorAll(sel)];
@@ -1248,20 +1312,42 @@
     const toggleAll = $('.toggle-all');
 
     const open = () => { panel.classList.remove('hidden'); launcher.classList.add('hidden'); startBtn.focus({ preventScroll: true }); };
-    const close = () => { panel.classList.add('hidden'); launcher.classList.remove('hidden'); };
+    const close = () => { if (SITE) return; panel.classList.add('hidden'); launcher.classList.remove('hidden'); };
     launcher.addEventListener('click', open);
     $('.close').addEventListener('click', close);
     shadow.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
 
+    const profileInput = $('#mggb-profile');
+    const profileHint = $('.profile-field .hint');
+    const parseId = v => {
+      const t = String(v || '').trim();
+      return t.match(/\/home\/people\/(\d+)/)?.[1] || (/^\d{1,10}$/.test(t) ? t : '');
+    };
+    let lastName = '';
+    if (profileInput) {
+      profileInput.value = SITE.initialProfile || '';
+      profileInput.addEventListener('input', () => { lastName = ''; sync(); });
+      profileInput.addEventListener('keydown', e => { if (e.key === 'Enter' && !startBtn.disabled && !running) runBackup(ui); });
+    }
+
     const prefInputs = $$('input[data-pref]');
     const sync = () => {
+      if (profileInput) {
+        const id = parseId(profileInput.value);
+        profileInput.disabled = !!running;
+        profileHint.className = 'hint' + (profileInput.value.trim() ? (id ? ' ok' : ' bad') : '');
+        profileHint.textContent = !profileInput.value.trim()
+          ? 'Like https://www.mangago.me/home/people/1234567/home/'
+          : id ? (lastName ? `✓ ${lastName} · user #${id}` : `✓ User #${id}`) : 'That doesn’t look like a Mangago profile link.';
+      }
       prefInputs.forEach(i => {
         i.checked = !!prefs[i.dataset.pref];
         if (i.dataset.pref === 'photos') i.disabled = !!running || !prefs.albums;
         else i.disabled = !!running;
       });
       const any = SOURCE_KEYS.some(k => prefs[k] && (k !== 'photos' || prefs.albums));
-      startBtn.disabled = !running && !any;
+      const hasUser = !SITE || !!parseId(profileInput?.value);
+      startBtn.disabled = !running && !(any && hasUser);
       toggleAll.textContent = SOURCE_KEYS.every(k => prefs[k]) ? 'Select none' : 'Select all';
       toggleAll.disabled = !!running;
     };
@@ -1280,6 +1366,13 @@
 
     const ui = {
       open,
+      getProfileId: () => parseId(profileInput?.value),
+      setUser(n) {
+        if (!SITE) return;
+        lastName = n || '';
+        $('.subtitle').textContent = n ? `${n} · user #${UID}` : `user #${UID}`;
+        sync();
+      },
       setRunning(on) {
         launcher.classList.toggle('busy', on);
         startBtn.classList.toggle('cancel', on);
@@ -1317,11 +1410,16 @@
         btn.innerHTML = `<span class="ext">XLSX</span><span class="fname">${escapeHtml(file.name)}</span><span class="fcount">${file.count.toLocaleString()} items</span>${ICON_DL}`;
         btn.addEventListener('click', () => download(file.blob, file.name));
         filesEl.appendChild(btn);
+        const thanks = document.createElement('div');
+        thanks.className = 'thanks';
+        thanks.innerHTML = `<div class="grow"><b>Made by eppy</b>Follow for updates and new features</div>
+          <a class="follow-lg" href="${TWITTER_URL}" target="_blank" rel="noopener">${ICON_TWITTER}<span>Follow @epppyyy</span></a>`;
+        filesEl.appendChild(thanks);
         filesEl.hidden = false;
         if (autoDownload) download(file.blob, file.name);
       },
       refreshLast() {
-        const last = store.get(LAST_KEY, null);
+        const last = UID ? store.get(lastKey(), null) : null;
         if (!last) { lastEl.textContent = 'No backup made yet on this browser.'; return; }
         lastEl.textContent = `Last backup ${timeAgo(last.at)} · ${Number(last.total).toLocaleString()} items`;
         lastEl.title = new Date(last.at).toLocaleString();
@@ -1359,6 +1457,6 @@
   });
 
   const ui = buildUI();
-  injectProfileButton(ui);
+  if (!SITE) injectProfileButton(ui);
 
 })();

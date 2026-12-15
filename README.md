@@ -6,7 +6,17 @@ Mangago won't be around forever. This exists so years of reading history, notes 
 
 <p align="center"><img src="docs/panel.png" alt="The Mangago Backup panel after a finished backup" width="420"></p>
 
-## Install
+## Two ways to use it
+
+| | **Website** | **Userscript** |
+| --- | --- | --- |
+| Install | Nothing, just open [epabafree.github.io/mangago-backup](https://epabafree.github.io/mangago-backup/) | A userscript manager plus this script |
+| What it can see | Public profile data | Everything, including private shelves (runs while you're logged in) |
+| Output | Same Excel workbook | Same Excel workbook |
+
+The website and the userscript share one engine (`mangago-backup.user.js`), so they always produce the same workbook. The website uses a small Cloudflare Worker to read public Mangago pages. See [`worker/README.md`](worker/README.md) for how to deploy it.
+
+## Install the userscript
 
 1. Install a userscript manager: [Tampermonkey](https://www.tampermonkey.net/), [Violentmonkey](https://violentmonkey.github.io/) or [ScriptCat](https://scriptcat.org/).
 2. **[Click here to install Mangago Backup](https://github.com/epabafree/mangago-backup/raw/main/mangago-backup.user.js)** and confirm in your userscript manager.
@@ -64,6 +74,10 @@ Every sheet has a frozen header row, filters, and clickable links. Emoji are kep
 **I use a Mangago mirror domain.** Add a matching `@match` line in your userscript manager's editor, e.g. `// @match https://www.example-mirror.com/home/people/*`.
 
 **Something broke after a Mangago update.** Please [open an issue](https://github.com/epabafree/mangago-backup/issues) and paste the activity log from the panel.
+
+## Made by
+
+**eppy**: follow [@epppyyy on Twitter](https://x.com/epppyyy) for updates and new tools.
 
 ## License
 
