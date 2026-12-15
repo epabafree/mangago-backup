@@ -1057,13 +1057,13 @@
     .icon-btn { border: 0; background: transparent; width: 30px; height: 30px; border-radius: 8px; color: var(--muted); display: grid; place-items: center; }
     .icon-btn:hover { background: var(--bg2); color: var(--fg); }
 
-    .body { padding: 14px 16px 16px; overflow-y: auto; display: grid; gap: 14px; }
+    .body { padding: 14px 16px 16px; overflow-y: auto; overflow-x: hidden; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
     .section-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 7px; }
     .section-label { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
     .link-btn { border: 0; background: none; padding: 0; font-size: 11.5px; color: var(--muted); }
     .link-btn:hover { color: var(--accent); }
 
-    .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
     .choice { position: relative; }
     .choice input { position: absolute; opacity: 0; pointer-events: none; }
     .chip {
@@ -1123,7 +1123,7 @@
       font-size: 11.5px; color: var(--muted); background: var(--bg2); }
     footer a { color: var(--muted); text-decoration: none; }
     footer a:hover { color: var(--accent); }
-    footer .links { display: flex; align-items: center; gap: 12px; }
+    footer .links { display: flex; align-items: center; gap: 10px; }
     footer a.follow {
       display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
       background: #1DA1F2; color: #fff; font-weight: 600; transition: transform .12s ease, background .12s ease;
@@ -1314,7 +1314,7 @@
         btn.type = 'button';
         btn.className = 'file';
         btn.title = `Download ${file.name}`;
-        btn.innerHTML = `<span class="ext">XLSX</span><span class="fname">${escapeHtml(file.name)}</span><span class="fcount">${file.count.toLocaleString()} rows</span>${ICON_DL}`;
+        btn.innerHTML = `<span class="ext">XLSX</span><span class="fname">${escapeHtml(file.name)}</span><span class="fcount">${file.count.toLocaleString()} items</span>${ICON_DL}`;
         btn.addEventListener('click', () => download(file.blob, file.name));
         filesEl.appendChild(btn);
         filesEl.hidden = false;
@@ -1361,6 +1361,4 @@
   const ui = buildUI();
   injectProfileButton(ui);
 
-  // Test hook (harmless): lets the test suite reach the parsers.
-  window.__mangagoBackup = { parseProfile, parseShelfItem, parseListIndex, parseListMeta, parseListItem, parseAlbumIndex, parseAlbumPhotos, parseTopics, parseFavorites, parsePeople, normDate, richText, Xlsx, buildSheets, buildChecks };
 })();
