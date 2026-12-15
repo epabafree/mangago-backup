@@ -24,7 +24,7 @@ npx wrangler deploy
 
 ## Connect the website
 
-Open `index.html` in the repo root, find this line, paste in your Worker address and commit:
+The live site uses `https://mangago-backup.epsit-ghodke.workers.dev`. To use a different Worker, open `index.html` in the repo root, change this line and commit:
 
 ```js
 var MANGAGO_BACKUP_PROXY = '';
