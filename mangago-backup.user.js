@@ -225,6 +225,9 @@
     return items;
   }
 
+  /** True when an element is in the page's main column, not a sidebar widget. */
+  const inMain = el => !el.closest('.rightside, .aside');
+
   const withPage = (base, page) => `${base}${base.includes('?') ? '&' : '?'}page=${page}`;
 
   /* ==========================================================================
@@ -282,6 +285,7 @@
   function parseListIndex(doc) {
     const out = [];
     doc.querySelectorAll('.article a[href*="/home/mangalist/"], .content a[href*="/home/mangalist/"]').forEach(a => {
+      if (!inMain(a)) return;
       const id = (a.getAttribute('href') || '').match(/\/home\/mangalist\/(\d+)/)?.[1];
       if (!id) return;
       const c = a.cloneNode(true);
@@ -338,7 +342,7 @@
   }
 
   function parseAlbumIndex(doc) {
-    return [...doc.querySelectorAll('.albumlst')].map(el => {
+    return [...doc.querySelectorAll('.albumlst')].filter(inMain).map(el => {
       const a = el.querySelector('.pl2 a') || el.querySelector('a[href*="/home/album/"]');
       const id = (a?.getAttribute('href') || '').match(/\/home\/album\/(\d+)/)?.[1];
       if (!id) return null;
@@ -356,7 +360,7 @@
   }
 
   function parseAlbumPhotos(doc) {
-    return [...doc.querySelectorAll('.photolst .photo_wrap, .photo_wrap')].map(el => {
+    return [...doc.querySelectorAll('.photolst .photo_wrap, .photo_wrap')].filter(inMain).map(el => {
       const a = el.querySelector('a[href*="/home/photo/"]');
       if (!a) return null;
       return {
@@ -381,7 +385,7 @@
   }
 
   function parseTopics(doc) {
-    return [...doc.querySelectorAll('[id^="post_area_"]')].map(area => {
+    return [...doc.querySelectorAll('[id^="post_area_"]')].filter(inMain).map(area => {
       const top = area.querySelector('.comment.depth-1');
       if (!top) return null;
       const c = parseCommentNode(top);
@@ -409,7 +413,7 @@
   }
 
   function parseFavorites(doc) {
-    return [...doc.querySelectorAll('.favorite_item')].map(el => {
+    return [...doc.querySelectorAll('.favorite_item')].filter(inMain).map(el => {
       const a = el.querySelector('.comment-title a') || el.querySelector('h3 a');
       if (!a) return null;
       const link = absUrl(a.getAttribute('href'));
@@ -427,7 +431,7 @@
   }
 
   function parsePeople(doc, relation) {
-    return [...doc.querySelectorAll('ul.headlist li')].map(li => {
+    return [...doc.querySelectorAll('ul.headlist li')].filter(inMain).map(li => {
       const a = li.querySelector('a.head-name') || li.querySelector('a[href*="/home/people/"]');
       if (!a) return null;
       const link = absUrl(a.getAttribute('href'));
@@ -821,7 +825,7 @@
       try {
         data.sections[sh.key] = await crawl(ctx, {
           url: p => `/home/people/${UID}/manga/${sh.tab}/?page=${p}`,
-          parse: doc => [...doc.querySelectorAll('.manga')].map(el => parseShelfItem(el, sh.status)).filter(Boolean),
+          parse: doc => [...doc.querySelectorAll('.manga')].filter(inMain).map(el => parseShelfItem(el, sh.status)).filter(Boolean),
           keyOf: i => i.link,
           label: sh.label,
           onPage: (page, total, n) => { ui.setStat(sh.key, n); ui.setStatus(`Reading “${sh.label}” — page ${page} of ${total}`); progress(page / total); },
@@ -845,7 +849,7 @@
         try {
           list.items = await crawl(ctx, {
             url: p => withPage(list.link, p),
-            parse: doc => [...doc.querySelectorAll('.manga')].map(parseListItem).filter(Boolean),
+            parse: doc => [...doc.querySelectorAll('.manga')].filter(inMain).map(parseListItem).filter(Boolean),
             keyOf: it => it.link,
             label: list.name,
             onFirst: doc => Object.entries(parseListMeta(doc)).forEach(([k, v]) => { if (v !== '' && v !== undefined) list[k] = v; }),
@@ -1358,5 +1362,5 @@
   injectProfileButton(ui);
 
   // Test hook (harmless): lets the test suite reach the parsers.
-  window.__mangagoBackup = { parseProfile, parseShelfItem, parseListIndex, parseListMeta, parseListItem, parseAlbumIndex, parseAlbumPhotos, parseTopics, parseFavorites, parsePeople, normDate, richText, Xlsx };
+  window.__mangagoBackup = { parseProfile, parseShelfItem, parseListIndex, parseListMeta, parseListItem, parseAlbumIndex, parseAlbumPhotos, parseTopics, parseFavorites, parsePeople, normDate, richText, Xlsx, buildSheets, buildChecks };
 })();
