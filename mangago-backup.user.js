@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Mangago Backup
 // @namespace    https://github.com/epabafree/mangago-backup
-// @version      3.0.0
-// @description  Back up your Mangago library (Want to Read, Reading, Already Read) and all your custom lists to CSV and JSON, from a clean control panel. No page hopping, no data leaves your browser.
+// @version      3.1.0
+// @description  Back up your whole Mangago profile (shelves, custom lists, albums and photos, topics and comments, favorites, following and followers) into one Excel workbook. Nothing leaves your browser.
 // @author       eppy
 // @license      MIT
 // @match        https://www.mangago.me/home/people/*
@@ -24,8 +24,9 @@
   if (window.__mangagoBackupLoaded) return;
   window.__mangagoBackupLoaded = true;
 
-  const VERSION = '3.0.0';
+  const VERSION = '3.1.0';
   const REPO_URL = 'https://github.com/epabafree/mangago-backup';
+  const TWITTER_URL = 'https://twitter.com/epppyyy';
   const UID = location.pathname.match(/^\/home\/people\/(\d+)/)?.[1];
   if (!UID) return;
 
@@ -45,50 +46,51 @@
     fast:   { label: 'Fast',   delay: 250 },
   };
 
-  const MAX_PAGES = 1000; // hard safety cap per shelf/list
+  const MAX_PAGES = 2000; // hard safety cap per collection
   const PREFS_KEY = 'mggb:prefs';
   const LAST_KEY = `mggb:last:${UID}`;
 
   const DEFAULT_PREFS = {
     want: true, reading: true, read: true, lists: true,
-    csv: true, json: true, speed: 'normal',
+    albums: true, photos: true, topics: true, favorites: true, people: true,
+    speed: 'normal',
   };
 
   const store = {
     get(key, fallback) {
-      try {
-        const v = JSON.parse(localStorage.getItem(key));
-        return v ?? fallback;
-      } catch { return fallback; }
+      try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
     },
     set(key, value) {
       try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage full or blocked */ }
     },
   };
 
-  let prefs = { ...DEFAULT_PREFS, ...store.get(PREFS_KEY, {}) };
+  const prefs = { ...DEFAULT_PREFS, ...store.get(PREFS_KEY, {}) };
   const savePrefs = () => store.set(PREFS_KEY, prefs);
 
   /* ==========================================================================
    * Helpers
    * ======================================================================== */
 
+  const abortError = () => new DOMException('Backup cancelled', 'AbortError');
+  const isAbort = e => e?.name === 'AbortError';
   const sleep = (ms, signal) => new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(abortError());
     const t = setTimeout(resolve, ms);
     signal?.addEventListener('abort', () => { clearTimeout(t); reject(abortError()); }, { once: true });
   });
-  const abortError = () => new DOMException('Backup cancelled', 'AbortError');
-  const isAbort = e => e?.name === 'AbortError';
-  const clean = s => String(s ?? '').replace(/\s+/g, ' ').trim();
+  const clean = s => String(s ?? '').replace(/[\s ]+/g, ' ').trim();
+  const toInt = s => { const n = parseInt(String(s ?? '').replace(/[^\d]/g, ''), 10); return Number.isFinite(n) ? n : ''; };
   const absUrl = href => {
-    if (!href) return '';
+    if (!href || /^(javascript:|data:)/i.test(href)) return '';
     try { return new URL(href, location.origin).href; } catch { return href; }
   };
-  const today = () => new Date().toISOString().slice(0, 10);
+  const pad = n => String(n).padStart(2, '0');
+  const localStamp = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const today = () => localStamp().slice(0, 10);
 
   const timeAgo = iso => {
     const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-    if (s < 60) return 'just now';
     const units = [['year', 31536000], ['month', 2592000], ['day', 86400], ['hour', 3600], ['minute', 60]];
     for (const [name, secs] of units) {
       const n = Math.floor(s / secs);
@@ -97,15 +99,72 @@
     return 'just now';
   };
 
-  function profileName() {
-    const h1 = document.querySelector('.user-profile .info h1');
-    if (!h1) return '';
-    const text = [...h1.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(' ');
-    return clean(text);
+  /** Converts Mangago's emoji sprites (<span class="emoji emoji1f62d">) back into real emoji. */
+  function emojiFromClass(cls) {
+    const code = String(cls).match(/emoji([0-9a-f]{4,}(?:[-_][0-9a-f]{4,})*)/i)?.[1];
+    if (!code) return '';
+    try { return String.fromCodePoint(...code.split(/[-_]/).map(h => parseInt(h, 16))); } catch { return ''; }
   }
 
+  /** Readable text of an element: emoji restored, line breaks kept, whitespace tidied. */
+  function richText(el) {
+    if (!el) return '';
+    const c = el.cloneNode(true);
+    c.querySelectorAll('script, style').forEach(n => n.remove());
+    c.querySelectorAll('[class*="emoji"]').forEach(n => n.replaceWith(emojiFromClass(n.className)));
+    c.querySelectorAll('br').forEach(n => n.replaceWith('\n'));
+    c.querySelectorAll('p, div, li').forEach(n => n.append('\n'));
+    return c.textContent
+      .replace(/[ \t ]+/g, ' ')
+      .replace(/ *\n */g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
+  const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+
+  /** Normalises Mangago's many date styles to "YYYY-MM-DD" or "YYYY-MM-DD HH:MM" (sortable in Excel). */
+  function normDate(raw) {
+    const s = clean(raw);
+    if (!s) return '';
+    let m = s.match(/(\d{4})-(\d{2})-(\d{2})(?:\s+(\d{2}):(\d{2}))?/);
+    if (m) return m[4] ? `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}` : `${m[1]}-${m[2]}-${m[3]}`;
+    m = s.match(/\b(\d{1,2})\s+(\d{1,2}),\s*(\d{4})\b/); // "22 12,2021" = day month,year
+    if (m) return `${m[3]}-${pad(m[2])}-${pad(m[1])}`;
+    m = s.match(/\b([A-Za-z]{3,})\.?\s+(\d{1,2}),\s*(\d{4})(?:\s+(\d{1,2}):(\d{2})\s*([ap]\.?m\.?)?)?/i);
+    if (m && MONTHS[m[1].slice(0, 3).toLowerCase()]) {
+      const mon = MONTHS[m[1].slice(0, 3).toLowerCase()];
+      let out = `${m[3]}-${pad(mon)}-${pad(m[2])}`;
+      if (m[4]) {
+        let h = parseInt(m[4], 10);
+        const ap = (m[6] || '').toLowerCase();
+        if (ap.startsWith('p') && h < 12) h += 12;
+        if (ap.startsWith('a') && h === 12) h = 0;
+        out += ` ${pad(h)}:${m[5]}`;
+      }
+      return out;
+    }
+    return s;
+  }
+
+  const imgUrl = img => {
+    if (!img) return '';
+    const src = img.getAttribute('data-src') || img.getAttribute('src') || '';
+    return /^data:/i.test(src) ? '' : absUrl(src);
+  };
+
+  const linkType = url => {
+    if (/\/read-manga\//.test(url)) return 'Manga';
+    if (/\/home\/album\//.test(url)) return 'Album';
+    if (/\/home\/photo\//.test(url)) return 'Photo';
+    if (/\/home\/mangalist\//.test(url)) return 'List';
+    if (/\/(mangatopic|topic)\//.test(url)) return 'Topic';
+    if (/\/home\/people\//.test(url)) return 'User';
+    return 'Other';
+  };
+
   /* ==========================================================================
-   * Fetching & parsing
+   * Fetching
    * Pages are fetched in the background (same origin, your own session) and
    * parsed with DOMParser, so the tab never navigates away.
    * ======================================================================== */
@@ -138,50 +197,27 @@
     return Math.min(max, MAX_PAGES);
   }
 
-  function parseRating(el) {
-    // The filled star bar's inline width encodes the rating (11px per star).
-    const fill = el.querySelector('.stars9 .stars9');
-    const style = fill?.getAttribute('style') || '';
-    const m = style.match(/width\s*:\s*([\d.]+)\s*(px|%)/i);
-    if (!m) return '';
-    const n = parseFloat(m[1]);
-    if (!Number.isFinite(n) || n <= 0) return ''; // empty bar = not rated
-    return m[2] === '%' ? Math.round(n / 20) : Math.round(n / 11);
-  }
-
-  function parseItem(el) {
-    const a = el.querySelector('.title a');
-    if (!a) return null;
-    const meta = el.querySelector('.title')?.nextElementSibling?.textContent || '';
-    const img = el.querySelector('img');
-    return {
-      title: clean(a.textContent),
-      author: meta.includes('|') ? clean(meta.split('|')[1]) : '',
-      rating: parseRating(el),
-      date: el.textContent.match(/\d{4}-\d{2}-\d{2}(?:\s+\d{2}:\d{2})?/)?.[0] || '',
-      link: absUrl(a.getAttribute('href')),
-      thumbnail: absUrl(img?.getAttribute('data-src') || img?.getAttribute('src') || ''),
-    };
-  }
-
-  /** Walks every page of a paginated collection and returns its unique items. */
-  async function crawlPaged(buildUrl, ctx, label, onPage) {
+  /**
+   * Walks every page of a paginated collection.
+   * parse(doc) returns items; keyOf(item) dedupes; onFirst(doc) can read page-1 metadata.
+   */
+  async function crawl(ctx, { url, parse, keyOf, label, onPage, onFirst }) {
     const items = [];
     const seen = new Set();
     let total = 1;
     for (let page = 1; page <= total; page++) {
       ctx.check();
-      const doc = await fetchDoc(buildUrl(page), ctx.signal);
-      if (page === 1) total = totalPages(doc);
+      const doc = await fetchDoc(url(page), ctx.signal);
+      if (page === 1) { total = totalPages(doc); onFirst?.(doc); }
       let added = 0;
-      doc.querySelectorAll('.manga').forEach(el => {
-        const item = parseItem(el);
-        if (!item || seen.has(item.link)) return;
-        seen.add(item.link);
+      for (const item of parse(doc)) {
+        const k = keyOf(item);
+        if (!k || seen.has(k)) continue;
+        seen.add(k);
         items.push(item);
         added++;
-      });
-      onPage?.(page, total, added);
+      }
+      onPage?.(page, total, items.length);
       ctx.log(`${label}: page ${page}/${total} (+${added})`);
       if (page > 1 && added === 0) break; // ran past the real end
       if (page < total) await sleep(ctx.delay, ctx.signal);
@@ -189,99 +225,560 @@
     return items;
   }
 
-  /** Collects every custom list (id, name, url) from the profile's list index. */
-  async function collectLists(ctx) {
-    const lists = new Map();
-    let total = 1;
-    for (let page = 1; page <= total; page++) {
-      ctx.check();
-      const doc = await fetchDoc(`/home/people/${UID}/list/?page=${page}`, ctx.signal);
-      if (page === 1) total = totalPages(doc);
-      let added = 0;
-      doc.querySelectorAll('a[href*="/home/mangalist/"]').forEach(a => {
-        const id = (a.getAttribute('href') || '').match(/\/home\/mangalist\/(\d+)/)?.[1];
-        if (!id) return;
-        const name = clean(a.textContent).replace(/\s*\(\d+\)$/, '');
-        const existing = lists.get(id);
-        if (!existing) {
-          lists.set(id, { id, name, url: absUrl(`/home/mangalist/${id}/`) });
-          added++;
-        } else if (!existing.name && name) {
-          existing.name = name;
-        }
+  const withPage = (base, page) => `${base}${base.includes('?') ? '&' : '?'}page=${page}`;
+
+  /* ==========================================================================
+   * Parsers (matched to Mangago's markup, December 2026)
+   * ======================================================================== */
+
+  /** Profile Home: name and the "All N" counts shown for each section. */
+  function parseProfile(doc) {
+    const h1 = doc.querySelector('.user-profile .info h1');
+    const name = h1 ? clean([...h1.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(' ')) : '';
+    const counts = {};
+    doc.querySelectorAll(`a[href*="/home/people/${UID}/"]`).forEach(a => {
+      const href = a.getAttribute('href') || '';
+      const text = clean(a.textContent);
+      const all = text.match(/^All\s+(\d+)/i);
+      if (all) {
+        const sec = href.match(/\/home\/people\/\d+\/(manga\/\d|album|list|comment|favorite|followed)\b/)?.[1];
+        if (sec) counts[sec.replace('/', '')] = parseInt(all[1], 10);
+      }
+      const fans = /\/fans\/?/.test(href) && text.match(/(\d+)\s+people/i);
+      if (fans) counts.fans = parseInt(fans[1], 10);
+    });
+    return { name, counts };
+  }
+
+  function parseShelfItem(el, status) {
+    const a = el.querySelector('.title a');
+    if (!a) return null;
+    const metaBox = el.querySelector('.title')?.nextElementSibling;
+    const metaText = richText(metaBox?.querySelector('div') || metaBox);
+    const parts = metaText.split('|').map(clean);
+    const fill = el.querySelector('.stars9 .stars9');
+    const width = (fill?.getAttribute('style') || '').match(/width\s*:\s*([\d.]+)\s*px/i);
+    const px = width ? parseFloat(width[1]) : 0;
+    const rateBox = el.querySelector('.status-rate');
+    const tagsBox = rateBox && [...rateBox.querySelectorAll('div')].find(d => /^\s*Tags\s*:/i.test(d.textContent));
+    const tagLinks = tagsBox ? [...tagsBox.querySelectorAll('a')].map(x => clean(x.textContent)).filter(Boolean) : [];
+    const tagText = tagsBox ? clean(tagsBox.textContent.replace(/^\s*Tags\s*:/i, '')) : '';
+    return {
+      status,
+      title: richText(a),
+      author: parts[1] || '',
+      pubStatus: clean(el.querySelector('span[style*="manga_"]')?.textContent) || (parts[0] || ''),
+      released: (parts[2] || '').replace(/\s*released\s*$/i, ''),
+      rating: px > 0 ? Math.round(px / 11) : '',
+      ratingLabel: px > 0 ? clean(el.querySelector('.stars9')?.getAttribute('title')) : '',
+      marked: normDate(rateBox?.textContent.match(/(\d{4}-\d{2}-\d{2}(?:\s+\d{2}:\d{2})?)\s*marked/i)?.[1]),
+      tags: tagLinks.length ? tagLinks.join(', ') : tagText,
+      note: richText(el.querySelector('.short-note')),
+      link: absUrl(a.getAttribute('href')),
+      cover: imgUrl(el.querySelector('.cover img, img')),
+    };
+  }
+
+  function parseListIndex(doc) {
+    const out = [];
+    doc.querySelectorAll('.article a[href*="/home/mangalist/"], .content a[href*="/home/mangalist/"]').forEach(a => {
+      const id = (a.getAttribute('href') || '').match(/\/home\/mangalist\/(\d+)/)?.[1];
+      if (!id) return;
+      const c = a.cloneNode(true);
+      const countFont = c.querySelector('font');
+      const count = countFont ? toInt(countFont.textContent) : '';
+      countFont?.remove();
+      const row = a.parentElement;
+      const rights = row ? [...row.querySelectorAll(':scope > span.right')] : [];
+      out.push({
+        id,
+        name: richText(c).replace(/\s*\(\d+\)$/, '') || `List ${id}`,
+        itemCount: count,
+        updated: normDate(rights[0]?.textContent),
+        recommends: rights[1] ? toInt(rights[1].textContent) : '',
+        link: absUrl(`/home/mangalist/${id}/`),
       });
-      if (page > 1 && added === 0) break;
-      if (page < total) await sleep(ctx.delay, ctx.signal);
-    }
-    return [...lists.values()].map(l => ({ ...l, name: l.name || `List ${l.id}` }));
+    });
+    return out;
+  }
+
+  function parseListMeta(doc) {
+    const info = clean(doc.querySelector('.user-profile .info')?.textContent);
+    return {
+      description: richText(doc.querySelector('.content.description')),
+      created: normDate(info.match(/Create:\s*([\d-]+)/i)?.[1]),
+      updated: normDate(info.match(/Last update:\s*([\d-]+)/i)?.[1]) ,
+      recommends: toInt(doc.querySelector('.mark_hot font')?.textContent),
+    };
+  }
+
+  function parseListItem(el) {
+    const a = el.querySelector('.title a');
+    if (!a) return null;
+    const link = absUrl(a.getAttribute('href'));
+    const infos = [...el.querySelectorAll('.mangalist_item .info')].map(richText);
+    const pick = label => clean(infos.find(t => t.toLowerCase().startsWith(label))?.slice(label.length).replace(/^\s*:/, ''));
+    const scoreText = clean(el.querySelector('.mangalist_item .info span[style*="FBFA7C"]')?.textContent);
+    const votes = infos.join(' ').match(/\((\d[\d,]*)\s+voted\)/i)?.[1];
+    return {
+      position: toInt(el.getAttribute('_index')),
+      type: linkType(link),
+      title: richText(a),
+      author: pick('author(s)'),
+      genres: pick('genre(s)'),
+      pubStatus: clean(el.querySelector('.mangalist_item span[style*="manga_"]')?.textContent),
+      score: scoreText ? parseFloat(scoreText) || scoreText : '',
+      votes: votes ? toInt(votes) : '',
+      description: richText(el.querySelector('.abstract')),
+      note: richText(el.querySelector('.mangalist_item_ft .summary')),
+      added: normDate(el.querySelector('.mangalist_item_ft .clear .left')?.textContent),
+      link,
+      cover: imgUrl(el.querySelector('.cover img, .album-photos img')),
+    };
+  }
+
+  function parseAlbumIndex(doc) {
+    return [...doc.querySelectorAll('.albumlst')].map(el => {
+      const a = el.querySelector('.pl2 a') || el.querySelector('a[href*="/home/album/"]');
+      const id = (a?.getAttribute('href') || '').match(/\/home\/album\/(\d+)/)?.[1];
+      if (!id) return null;
+      const meta = clean(el.querySelector('.ass_text')?.textContent);
+      return {
+        id,
+        name: richText(a),
+        description: richText(el.querySelector('.albumlst_descri')),
+        photoCount: toInt(meta.match(/(\d[\d,]*)\s*photo/i)?.[1]),
+        created: normDate(meta.match(/(\d{1,2}\s+\d{1,2},\s*\d{4})\s*created/i)?.[1]),
+        link: absUrl(`/home/album/${id}/`),
+        cover: imgUrl(el.querySelector('.album_photo img')),
+      };
+    }).filter(Boolean);
+  }
+
+  function parseAlbumPhotos(doc) {
+    return [...doc.querySelectorAll('.photolst .photo_wrap, .photo_wrap')].map(el => {
+      const a = el.querySelector('a[href*="/home/photo/"]');
+      if (!a) return null;
+      return {
+        photoId: (a.getAttribute('href') || '').match(/\/home\/photo\/(\d+)/)?.[1] || '',
+        caption: richText(el.querySelector('.albumlst_descri')),
+        link: absUrl(a.getAttribute('href')),
+        image: imgUrl(el.querySelector('img')),
+      };
+    }).filter(Boolean);
+  }
+
+  function parseCommentNode(node) {
+    const own = node.querySelector(':scope > .comment, :scope > div') || node;
+    const likeText = clean(own.querySelector('font.ok')?.textContent);
+    return {
+      id: (node.id || own.id || '').match(/(\d+)/)?.[1] || '',
+      author: clean(own.querySelector('.comment-author cite')?.textContent),
+      date: normDate(own.querySelector('.comment-author .says')?.textContent),
+      body: richText(own.querySelector('.comment-body')),
+      likes: /^\d+$/.test(likeText) ? parseInt(likeText, 10) : '',
+    };
+  }
+
+  function parseTopics(doc) {
+    return [...doc.querySelectorAll('[id^="post_area_"]')].map(area => {
+      const top = area.querySelector('.comment.depth-1');
+      if (!top) return null;
+      const c = parseCommentNode(top);
+      const titleA = top.querySelector('.comment-title a');
+      const coverA = area.querySelector('.cover a');
+      const onLink = absUrl(coverA?.getAttribute('href'));
+      const replies = [...top.querySelectorAll('ul.children .comment.depth-2, ul.children .comment[class*="depth-"]')]
+        .filter((n, i, arr) => arr.indexOf(n) === i)
+        .map(n => {
+          const r = parseCommentNode(n);
+          const wrapper = n.querySelector('[id^="comment-wrapper-"]');
+          return { ...r, id: r.id || (wrapper?.id || '').match(/(\d+)/)?.[1] || '' };
+        });
+      return {
+        ...c,
+        title: richText(titleA),
+        link: absUrl(titleA?.getAttribute('href')),
+        onType: linkType(onLink),
+        onSlug: area.id.replace(/^post_area_/, ''),
+        onLink,
+        onCover: imgUrl(area.querySelector('.cover img')),
+        replies,
+      };
+    }).filter(Boolean);
+  }
+
+  function parseFavorites(doc) {
+    return [...doc.querySelectorAll('.favorite_item')].map(el => {
+      const a = el.querySelector('.comment-title a') || el.querySelector('h3 a');
+      if (!a) return null;
+      const link = absUrl(a.getAttribute('href'));
+      const markedText = [...el.querySelectorAll('div')].map(d => d.textContent).find(t => /marked\s*$/i.test(clean(t))) || '';
+      return {
+        id: (el.id || '').match(/(\d+)/)?.[1] || '',
+        type: linkType(link),
+        title: richText(a),
+        excerpt: richText(el.querySelector('.abstract') || el.querySelector('.comment-body')),
+        marked: normDate(markedText),
+        link,
+        image: imgUrl(el.querySelector('.bd img')),
+      };
+    }).filter(Boolean);
+  }
+
+  function parsePeople(doc, relation) {
+    return [...doc.querySelectorAll('ul.headlist li')].map(li => {
+      const a = li.querySelector('a.head-name') || li.querySelector('a[href*="/home/people/"]');
+      if (!a) return null;
+      const link = absUrl(a.getAttribute('href'));
+      return {
+        relation,
+        name: clean(a.getAttribute('title') || a.textContent),
+        userId: link.match(/\/people\/(\d+)/)?.[1] || '',
+        link,
+        avatar: imgUrl(li.querySelector('img')),
+      };
+    }).filter(Boolean);
   }
 
   /* ==========================================================================
-   * Export
+   * Minimal XLSX writer (no dependencies)
    * ======================================================================== */
 
-  const CSV_BOM = '﻿'; // lets Excel open Unicode titles correctly
+  const Xlsx = (() => {
+    const enc = new TextEncoder();
+    const CRC = (() => {
+      const t = new Uint32Array(256);
+      for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+        t[n] = c >>> 0;
+      }
+      return t;
+    })();
+    const crc32 = u8 => {
+      let c = 0xFFFFFFFF;
+      for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 0xFF] ^ (c >>> 8);
+      return (c ^ 0xFFFFFFFF) >>> 0;
+    };
 
-  function csvCell(v) {
-    let s = String(v ?? '');
-    if (/^[=+@\t\r]/.test(s)) s = `'${s}`; // stop spreadsheet formula injection
-    return `"${s.replace(/"/g, '""')}"`;
+    async function deflate(u8) {
+      if (typeof CompressionStream === 'undefined') return null;
+      try {
+        const stream = new Blob([u8]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+        return new Uint8Array(await new Response(stream).arrayBuffer());
+      } catch { return null; }
+    }
+
+    async function zip(files) {
+      const d = new Date();
+      const dosTime = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+      const dosDate = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+      const parts = [];
+      const central = [];
+      let offset = 0;
+      for (const f of files) {
+        const name = enc.encode(f.name);
+        const data = typeof f.data === 'string' ? enc.encode(f.data) : f.data;
+        const crc = crc32(data);
+        let body = await deflate(data);
+        let method = 8;
+        if (!body || body.length >= data.length) { body = data; method = 0; }
+
+        const lh = new DataView(new ArrayBuffer(30));
+        lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true);
+        lh.setUint16(8, method, true); lh.setUint16(10, dosTime, true); lh.setUint16(12, dosDate, true);
+        lh.setUint32(14, crc, true); lh.setUint32(18, body.length, true); lh.setUint32(22, data.length, true);
+        lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
+        parts.push(lh.buffer, name, body);
+
+        const ch = new DataView(new ArrayBuffer(46));
+        ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true);
+        ch.setUint16(8, 0x0800, true); ch.setUint16(10, method, true); ch.setUint16(12, dosTime, true);
+        ch.setUint16(14, dosDate, true); ch.setUint32(16, crc, true); ch.setUint32(20, body.length, true);
+        ch.setUint32(24, data.length, true); ch.setUint16(28, name.length, true);
+        ch.setUint32(42, offset, true);
+        central.push(ch.buffer, name);
+
+        offset += 30 + name.length + body.length;
+      }
+      const cdSize = central.reduce((n, p) => n + (p.byteLength ?? p.length), 0);
+      const end = new DataView(new ArrayBuffer(22));
+      end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+      end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+      return new Blob([...parts, ...central, end.buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    }
+
+    const esc = s => String(s)
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g, '')
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const col = i => { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+    const MAX_CELL = 32000;   // Excel's limit is 32,767 characters
+    const MAX_LINKS = 60000;  // Excel's limit is 65,530 hyperlinks per sheet
+
+    // Style ids: 0 normal, 1 header, 2 link, 3 wrapped text, 4 number, 5 title, 6 label
+    const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<fonts count="5"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/><family val="2"/></font><font><u/><sz val="11"/><color rgb="FF0563C1"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="16"/><color rgb="FFE8553A"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="11"/><name val="Calibri"/><family val="2"/></font></fonts>
+<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8553A"/><bgColor indexed="64"/></patternFill></fill></fills>
+<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="7">
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top"/></xf>
+<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf>
+<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="top"/></xf>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="left" vertical="top"/></xf>
+<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+<xf numFmtId="0" fontId="4" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="top"/></xf>
+</cellXfs>
+<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>`;
+
+    function cell(ref, value, kind, style) {
+      if (value === '' || value === null || value === undefined) return '';
+      if (kind === 'number' && typeof value === 'number' && Number.isFinite(value)) {
+        return `<c r="${ref}" s="${style ?? 4}"><v>${value}</v></c>`;
+      }
+      let s = String(value);
+      if (s.length > MAX_CELL) s = s.slice(0, MAX_CELL) + ' …[truncated]';
+      return `<c r="${ref}" t="inlineStr" s="${style}"><is><t xml:space="preserve">${esc(s)}</t></is></c>`;
+    }
+
+    /** sheet: { name, columns:[{key,label,width,kind}], rows:[{...}], plain?:true (no header styling) } */
+    function sheetXml(sheet) {
+      const { columns, rows } = sheet;
+      const links = [];
+      const out = [];
+      out.push('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
+      out.push('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">');
+      out.push(sheet.plain
+        ? '<sheetViews><sheetView workbookViewId="0" showGridLines="0"/></sheetViews>'
+        : '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>');
+      out.push('<sheetFormatPr defaultRowHeight="15"/>');
+      out.push('<cols>' + columns.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.width || 16}" customWidth="1"/>`).join('') + '</cols>');
+      out.push('<sheetData>');
+      let r = 1;
+      if (!sheet.plain) {
+        out.push(`<row r="1" ht="22" customHeight="1">` + columns.map((c, i) => cell(`${col(i)}1`, c.label, 'text', 1)).join('') + '</row>');
+        r = 2;
+      }
+      for (const row of rows) {
+        const cells = [];
+        columns.forEach((c, i) => {
+          const ref = `${col(i)}${r}`;
+          let v = row[c.key];
+          const style = row.__style?.[c.key];
+          if (c.kind === 'link' && v) {
+            const url = String(v);
+            if (links.length < MAX_LINKS && /^https?:\/\//i.test(url) && url.length < 2000) {
+              links.push({ ref, url });
+              cells.push(cell(ref, url, 'text', 2));
+            } else cells.push(cell(ref, url, 'text', 0));
+          } else if (c.kind === 'number') {
+            cells.push(cell(ref, typeof v === 'number' ? v : (v ?? ''), typeof v === 'number' ? 'number' : 'text', style ?? 4));
+          } else {
+            cells.push(cell(ref, v, 'text', style ?? (c.kind === 'long' ? 3 : 0)));
+          }
+        });
+        out.push(`<row r="${r}">${cells.join('')}</row>`);
+        r++;
+      }
+      out.push('</sheetData>');
+      if (!sheet.plain && columns.length) out.push(`<autoFilter ref="A1:${col(columns.length - 1)}${Math.max(1, r - 1)}"/>`);
+      if (links.length) out.push('<hyperlinks>' + links.map((l, i) => `<hyperlink ref="${l.ref}" r:id="rId${i + 1}"/>`).join('') + '</hyperlinks>');
+      out.push('<pageMargins left="0.5" right="0.5" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>');
+      out.push('</worksheet>');
+      const rels = links.length
+        ? '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+          links.map((l, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${esc(l.url)}" TargetMode="External"/>`).join('') +
+          '</Relationships>'
+        : null;
+      return { xml: out.join(''), rels };
+    }
+
+    const safeName = (n, used) => {
+      let s = String(n).replace(/[\[\]:*?/\\]/g, ' ').slice(0, 31).trim() || 'Sheet';
+      let base = s, i = 2;
+      while (used.has(s.toLowerCase())) s = `${base.slice(0, 28)} ${i++}`;
+      used.add(s.toLowerCase());
+      return s;
+    };
+
+    async function build(sheets, meta = {}) {
+      const used = new Set();
+      const files = [];
+      const names = sheets.map(s => safeName(s.name, used));
+      sheets.forEach((s, i) => {
+        const { xml, rels } = sheetXml(s);
+        files.push({ name: `xl/worksheets/sheet${i + 1}.xml`, data: xml });
+        if (rels) files.push({ name: `xl/worksheets/_rels/sheet${i + 1}.xml.rels`, data: rels });
+      });
+      const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+      files.unshift(
+        { name: '[Content_Types].xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>' + sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('') + '</Types>' },
+        { name: '_rels/.rels', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>' },
+        { name: 'docProps/core.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${esc(meta.title || 'Mangago Backup')}</dc:title><dc:creator>Mangago Backup ${VERSION}</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified></cp:coreProperties>` },
+        { name: 'xl/workbook.xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets>' + names.map((n, i) => `<sheet name="${esc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('') + '</sheets></workbook>' },
+        { name: 'xl/_rels/workbook.xml.rels', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + names.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('') + `<Relationship Id="rId${names.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
+        { name: 'xl/styles.xml', data: STYLES },
+      );
+      return zip(files);
+    }
+
+    return { build };
+  })();
+
+  /* ==========================================================================
+   * Workbook layout
+   * ======================================================================== */
+
+  const C = (key, label, width, kind = 'text') => ({ key, label, width, kind });
+
+  const SHEETS = {
+    library: [
+      C('status', 'Shelf', 14), C('title', 'Title', 42), C('author', 'Author', 22), C('rating', 'My rating (0-5)', 15, 'number'),
+      C('ratingLabel', 'Rating label', 16), C('marked', 'Marked', 17), C('tags', 'My tags', 22), C('note', 'My note', 40, 'long'),
+      C('pubStatus', 'Status', 11), C('released', 'Released', 10), C('link', 'Link', 50, 'link'), C('cover', 'Cover image', 50, 'link'),
+    ],
+    lists: [
+      C('name', 'List', 36), C('description', 'Description', 50, 'long'), C('itemCount', 'Items', 8, 'number'), C('saved', 'Saved', 8, 'number'),
+      C('created', 'Created', 12), C('updated', 'Updated', 12), C('recommends', 'Recommends', 12, 'number'), C('link', 'Link', 48, 'link'), C('error', 'Problem', 30),
+    ],
+    listItems: [
+      C('list', 'List', 30), C('position', '#', 6, 'number'), C('type', 'Type', 8), C('title', 'Title', 42), C('author', 'Author', 22),
+      C('genres', 'Genres', 26), C('pubStatus', 'Status', 11), C('score', 'Site score', 10, 'number'), C('votes', 'Votes', 9, 'number'),
+      C('note', 'List note', 40, 'long'), C('description', 'Description', 40, 'long'), C('added', 'Added', 12),
+      C('link', 'Link', 50, 'link'), C('cover', 'Cover image', 50, 'link'), C('listLink', 'List link', 45, 'link'),
+    ],
+    albums: [
+      C('name', 'Album', 32), C('description', 'Description', 50, 'long'), C('photoCount', 'Photos', 9, 'number'), C('saved', 'Saved', 8, 'number'),
+      C('created', 'Created', 12), C('link', 'Link', 45, 'link'), C('cover', 'Cover image', 55, 'link'), C('error', 'Problem', 30),
+    ],
+    photos: [
+      C('album', 'Album', 30), C('index', '#', 7, 'number'), C('caption', 'Caption', 36, 'long'), C('photoId', 'Photo ID', 11),
+      C('link', 'Photo page', 46, 'link'), C('image', 'Image (large)', 64, 'link'), C('albumLink', 'Album link', 42, 'link'),
+    ],
+    topics: [
+      C('date', 'Posted', 17), C('title', 'Title', 36), C('body', 'Text', 60, 'long'), C('likes', 'Likes', 7, 'number'),
+      C('replyCount', 'Replies', 8, 'number'), C('onType', 'On', 8), C('onSlug', 'Manga / item', 30), C('link', 'Topic link', 46, 'link'),
+      C('onLink', 'Item link', 46, 'link'), C('id', 'Topic ID', 11),
+    ],
+    replies: [
+      C('topicTitle', 'Topic', 34), C('date', 'Posted', 17), C('author', 'Author', 18), C('body', 'Reply', 60, 'long'),
+      C('likes', 'Likes', 7, 'number'), C('topicLink', 'Topic link', 46, 'link'), C('id', 'Reply ID', 11), C('topicId', 'Topic ID', 11),
+    ],
+    favorites: [
+      C('marked', 'Marked', 17), C('type', 'Type', 8), C('title', 'Title', 44), C('excerpt', 'Excerpt', 56, 'long'),
+      C('link', 'Link', 48, 'link'), C('image', 'Image', 50, 'link'),
+    ],
+    people: [
+      C('relation', 'Relation', 12), C('name', 'Name', 26), C('userId', 'User ID', 11), C('link', 'Profile', 46, 'link'), C('avatar', 'Avatar', 52, 'link'),
+    ],
+  };
+
+  function buildSheets(data) {
+    const sheets = [];
+    const s = data.sections;
+    const has = k => s[k] !== undefined;
+
+    // Summary sheet
+    const sum = [];
+    const kv = (field, value, styles) => sum.push({ a: field, b: value, c: '', d: '', __style: styles });
+    sum.push({ a: 'Mangago Backup', __style: { a: 5 } });
+    sum.push({});
+    kv('User', data.user.name || `#${data.user.id}`, { a: 6 });
+    kv('User ID', data.user.id, { a: 6 });
+    kv('Profile', data.user.profileUrl, { a: 6, b: 0 });
+    kv('Backed up', data.exportedAtLocal, { a: 6 });
+    kv('Made with', `Mangago Backup ${VERSION} · ${REPO_URL}`, { a: 6 });
+    if (data.partial) kv('Note', 'This backup was stopped early and is incomplete.', { a: 6 });
+    sum.push({});
+    sum.push({ a: 'Section', b: 'Saved', c: 'Profile shows', d: 'Check', __style: { a: 6, b: 6, c: 6, d: 6 } });
+    for (const row of data.checks) {
+      const check = row.expected === '' ? '' : row.saved >= row.expected ? '✓ complete' : `${row.expected - row.saved} missing`;
+      sum.push({ a: row.label, b: row.saved, c: row.expected, d: check });
+    }
+    if (data.errors.length) {
+      sum.push({});
+      sum.push({ a: 'Problems', __style: { a: 6 } });
+      data.errors.forEach(e => sum.push({ a: e, __style: { a: 0 } }));
+    }
+    sheets.push({
+      name: 'Summary', plain: true, rows: sum,
+      columns: [C('a', '', 30), C('b', '', 54, 'number'), C('c', '', 14, 'number'), C('d', '', 16)],
+    });
+
+    if (SHELVES.some(sh => has(sh.key))) {
+      sheets.push({ name: 'Library', columns: SHEETS.library, rows: SHELVES.flatMap(sh => s[sh.key] || []) });
+    }
+    if (has('lists')) {
+      sheets.push({ name: 'Lists', columns: SHEETS.lists, rows: s.lists.map(l => ({ ...l, saved: l.items.length })) });
+      sheets.push({ name: 'List Items', columns: SHEETS.listItems, rows: s.lists.flatMap(l => l.items.map(i => ({ ...i, list: l.name, listLink: l.link }))) });
+    }
+    if (has('albums')) {
+      sheets.push({ name: 'Albums', columns: SHEETS.albums, rows: s.albums.map(a => ({ ...a, saved: a.photos ? a.photos.length : '' })) });
+      if (prefs.photos) {
+        sheets.push({ name: 'Album Photos', columns: SHEETS.photos, rows: s.albums.flatMap(a => (a.photos || []).map((p, i) => ({ ...p, index: i + 1, album: a.name, albumLink: a.link }))) });
+      }
+    }
+    if (has('topics')) {
+      sheets.push({ name: 'Topics', columns: SHEETS.topics, rows: s.topics.map(t => ({ ...t, replyCount: t.replies.length })) });
+      sheets.push({ name: 'Topic Replies', columns: SHEETS.replies, rows: s.topics.flatMap(t => t.replies.map(r => ({ ...r, topicTitle: t.title, topicLink: t.link, topicId: t.id }))) });
+    }
+    if (has('favorites')) sheets.push({ name: 'Favorites', columns: SHEETS.favorites, rows: s.favorites });
+    if (has('people')) sheets.push({ name: 'People', columns: SHEETS.people, rows: s.people });
+    return sheets;
   }
 
-  function toCsv(columns, rows) {
-    const head = columns.map(c => csvCell(c.label)).join(',');
-    const body = rows.map(r => columns.map(c => csvCell(r[c.key])).join(','));
-    return CSV_BOM + [head, ...body].join('\r\n');
+  function buildChecks(data) {
+    const s = data.sections;
+    const e = data.expected;
+    const rows = [];
+    const add = (label, saved, expected) => rows.push({ label, saved, expected: Number.isFinite(expected) ? expected : '' });
+    SHELVES.forEach(sh => { if (s[sh.key]) add(sh.label, s[sh.key].length, e[`manga${sh.tab}`]); });
+    if (s.lists) {
+      add('Custom lists', s.lists.length, e.list);
+      const exp = s.lists.reduce((n, l) => n + (Number.isFinite(l.itemCount) ? l.itemCount : 0), 0);
+      add('List items', s.lists.reduce((n, l) => n + l.items.length, 0), s.lists.every(l => Number.isFinite(l.itemCount)) ? exp : undefined);
+    }
+    if (s.albums) {
+      add('Albums', s.albums.length, e.album);
+      if (prefs.photos) {
+        add('Album photos', s.albums.reduce((n, a) => n + (a.photos?.length || 0), 0),
+          s.albums.reduce((n, a) => n + (Number.isFinite(a.photoCount) ? a.photoCount : 0), 0));
+      }
+    }
+    if (s.topics) {
+      add('Topics', s.topics.length, e.comment);
+      add('Topic replies', s.topics.reduce((n, t) => n + t.replies.length, 0), undefined);
+    }
+    if (s.favorites) add('Favorites', s.favorites.length, e.favorite);
+    if (s.people) {
+      add('Following', s.people.filter(p => p.relation === 'Following').length, e.followed);
+      add('Followers', s.people.filter(p => p.relation === 'Follower').length, e.fans);
+    }
+    return rows;
   }
 
-  const LIBRARY_COLUMNS = [
-    { key: 'status', label: 'Status' }, { key: 'title', label: 'Title' },
-    { key: 'author', label: 'Author' }, { key: 'rating', label: 'Rating' },
-    { key: 'date', label: 'Date' }, { key: 'link', label: 'Link' },
-    { key: 'thumbnail', label: 'Thumbnail' },
-  ];
-  const LIST_COLUMNS = [
-    { key: 'list', label: 'List' }, { key: 'title', label: 'Title' },
-    { key: 'author', label: 'Author' }, { key: 'rating', label: 'Rating' },
-    { key: 'date', label: 'Date' }, { key: 'link', label: 'Link' },
-    { key: 'thumbnail', label: 'Thumbnail' }, { key: 'listUrl', label: 'List URL' },
-  ];
-
-  function buildFiles(data) {
-    const files = [];
-    const base = `mangago-${UID}-${today()}`;
-    const libraryRows = SHELVES.flatMap(s => (data.shelves[s.key] || []).map(i => ({ status: s.status, ...i })));
-    const listRows = data.lists.flatMap(l => l.items.map(i => ({ list: l.name, listUrl: l.url, ...i })));
-
-    if (prefs.csv && libraryRows.length) {
-      files.push({ name: `${base}-library.csv`, type: 'text/csv;charset=utf-8', text: toCsv(LIBRARY_COLUMNS, libraryRows), count: libraryRows.length });
-    }
-    if (prefs.csv && listRows.length) {
-      files.push({ name: `${base}-lists.csv`, type: 'text/csv;charset=utf-8', text: toCsv(LIST_COLUMNS, listRows), count: listRows.length });
-    }
-    if (prefs.json && (libraryRows.length || data.lists.length)) {
-      files.push({ name: `${base}.json`, type: 'application/json', text: JSON.stringify(data, null, 2), count: libraryRows.length + listRows.length });
-    }
-    return files;
-  }
-
-  function download(file) {
-    const url = URL.createObjectURL(new Blob([file.text], { type: file.type }));
+  function download(blob, name) {
+    const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = file.name;
+    a.download = name;
     a.style.display = 'none';
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
   /* ==========================================================================
    * Backup runner
    * ======================================================================== */
 
-  let running = null; // { controller }
+  let running = null;
 
   async function runBackup(ui) {
     if (running) return;
@@ -289,18 +786,14 @@
     running = { controller };
 
     const data = {
-      app: 'mangago-backup',
-      version: VERSION,
+      user: { id: UID, name: '', profileUrl: absUrl(`/home/people/${UID}/home/`) },
       exportedAt: new Date().toISOString(),
-      user: { id: UID, name: profileName(), profileUrl: absUrl(`/home/people/${UID}/home/`) },
-      shelves: {},
-      lists: [],
+      exportedAtLocal: localStamp(),
+      sections: {},
+      expected: {},
+      errors: [],
+      partial: false,
     };
-
-    const tasks = [
-      ...SHELVES.filter(s => prefs[s.key]).map(s => ({ kind: 'shelf', shelf: s })),
-      ...(prefs.lists ? [{ kind: 'lists' }] : []),
-    ];
 
     const ctx = {
       signal: controller.signal,
@@ -309,120 +802,202 @@
       log: (msg, level) => ui.log(msg, level),
     };
 
-    const progress = (taskIndex, fraction) => ui.setProgress((taskIndex + Math.min(1, fraction)) / tasks.length);
-    const errors = [];
+    const fail = (what, e) => {
+      if (isAbort(e)) throw e;
+      data.errors.push(`${what}: ${e.message}`);
+      ui.log(`${what} failed: ${e.message}`, 'error');
+    };
+
+    const tasks = [];
+    for (const sh of SHELVES) if (prefs[sh.key]) tasks.push({ key: sh.key, run: p => runShelf(sh, p) });
+    if (prefs.lists) tasks.push({ key: 'lists', run: runLists });
+    if (prefs.albums) tasks.push({ key: 'albums', run: runAlbums });
+    if (prefs.topics) tasks.push({ key: 'topics', run: runTopics });
+    if (prefs.favorites) tasks.push({ key: 'favorites', run: runFavorites });
+    if (prefs.people) tasks.push({ key: 'people', run: runPeople });
+
+    async function runShelf(sh, progress) {
+      ui.setStatus(`Reading “${sh.label}”…`);
+      try {
+        data.sections[sh.key] = await crawl(ctx, {
+          url: p => `/home/people/${UID}/manga/${sh.tab}/?page=${p}`,
+          parse: doc => [...doc.querySelectorAll('.manga')].map(el => parseShelfItem(el, sh.status)).filter(Boolean),
+          keyOf: i => i.link,
+          label: sh.label,
+          onPage: (page, total, n) => { ui.setStat(sh.key, n); ui.setStatus(`Reading “${sh.label}” — page ${page} of ${total}`); progress(page / total); },
+        });
+      } catch (e) { fail(sh.label, e); data.sections[sh.key] = data.sections[sh.key] || []; }
+    }
+
+    async function runLists(progress) {
+      ui.setStatus('Finding your custom lists…');
+      let lists = [];
+      try {
+        lists = await crawl(ctx, { url: p => `/home/people/${UID}/list/?page=${p}`, parse: parseListIndex, keyOf: l => l.id, label: 'List index' });
+      } catch (e) { fail('List index', e); }
+      data.sections.lists = lists;
+      ui.setStat('lists', `0/${lists.length}`);
+      for (let i = 0; i < lists.length; i++) {
+        ctx.check();
+        const list = lists[i];
+        list.items = [];
+        ui.setStatus(`List ${i + 1} of ${lists.length}: “${list.name}”`);
+        try {
+          list.items = await crawl(ctx, {
+            url: p => withPage(list.link, p),
+            parse: doc => [...doc.querySelectorAll('.manga')].map(parseListItem).filter(Boolean),
+            keyOf: it => it.link,
+            label: list.name,
+            onFirst: doc => Object.entries(parseListMeta(doc)).forEach(([k, v]) => { if (v !== '' && v !== undefined) list[k] = v; }),
+            onPage: (page, total) => progress((i + page / total) / lists.length),
+          });
+        } catch (e) { fail(`List “${list.name}”`, e); list.error = e.message; }
+        ui.setStat('lists', `${i + 1}/${lists.length}`);
+        if (i < lists.length - 1) await sleep(ctx.delay, ctx.signal);
+      }
+    }
+
+    async function runAlbums(progress) {
+      ui.setStatus('Finding your albums…');
+      let albums = [];
+      try {
+        albums = await crawl(ctx, { url: p => `/home/people/${UID}/album/?page=${p}`, parse: parseAlbumIndex, keyOf: a => a.id, label: 'Albums' });
+      } catch (e) { fail('Album index', e); }
+      data.sections.albums = albums;
+      ui.setStat('albums', albums.length);
+      if (!prefs.photos) { progress(1); return; }
+      const totalPhotos = albums.reduce((n, a) => n + (Number.isFinite(a.photoCount) ? a.photoCount : 0), 0) || 1;
+      let donePhotos = 0;
+      for (let i = 0; i < albums.length; i++) {
+        ctx.check();
+        const album = albums[i];
+        album.photos = [];
+        if (album.photoCount === 0) continue;
+        ui.setStatus(`Album ${i + 1} of ${albums.length}: “${album.name}”`);
+        try {
+          album.photos = await crawl(ctx, {
+            url: p => withPage(album.link, p),
+            parse: parseAlbumPhotos,
+            keyOf: ph => ph.link,
+            label: album.name,
+            onPage: (page, total, n) => {
+              ui.setStat('photos', donePhotos + n);
+              ui.setStatus(`Album ${i + 1} of ${albums.length}: “${album.name}” — page ${page} of ${total}`);
+              progress(Math.min(1, (donePhotos + n) / totalPhotos));
+            },
+          });
+        } catch (e) { fail(`Album “${album.name}”`, e); album.error = e.message; }
+        donePhotos += album.photos.length;
+        ui.setStat('photos', donePhotos);
+        if (i < albums.length - 1) await sleep(ctx.delay, ctx.signal);
+      }
+    }
+
+    async function runTopics(progress) {
+      ui.setStatus('Reading your topics and comments…');
+      try {
+        data.sections.topics = await crawl(ctx, {
+          url: p => `/home/people/${UID}/comment/?page=${p}`,
+          parse: parseTopics,
+          keyOf: t => t.id || t.link,
+          label: 'Topics',
+          onPage: (page, total, n) => { ui.setStat('topics', n); ui.setStatus(`Reading topics — page ${page} of ${total}`); progress(page / total); },
+        });
+      } catch (e) { fail('Topics', e); data.sections.topics = data.sections.topics || []; }
+    }
+
+    async function runFavorites(progress) {
+      ui.setStatus('Reading your favorites…');
+      try {
+        data.sections.favorites = await crawl(ctx, {
+          url: p => `/home/people/${UID}/favorite/?page=${p}`,
+          parse: parseFavorites,
+          keyOf: f => f.id || f.link,
+          label: 'Favorites',
+          onPage: (page, total, n) => { ui.setStat('favorites', n); ui.setStatus(`Reading favorites — page ${page} of ${total}`); progress(page / total); },
+        });
+      } catch (e) { fail('Favorites', e); data.sections.favorites = data.sections.favorites || []; }
+    }
+
+    async function runPeople(progress) {
+      const people = [];
+      const groups = [['followed', 'Following'], ['fans', 'Follower']];
+      for (let g = 0; g < groups.length; g++) {
+        const [path, relation] = groups[g];
+        ui.setStatus(`Reading ${relation === 'Following' ? 'who you follow' : 'your followers'}…`);
+        try {
+          const found = await crawl(ctx, {
+            url: p => `/home/people/${UID}/${path}/?page=${p}`,
+            parse: doc => parsePeople(doc, relation),
+            keyOf: x => x.link,
+            label: relation === 'Following' ? 'Following' : 'Followers',
+            onPage: (page, total) => progress((g + page / total) / groups.length),
+          });
+          people.push(...found);
+        } catch (e) { fail(relation === 'Following' ? 'Following' : 'Followers', e); }
+        ui.setStat('people', people.length);
+      }
+      data.sections.people = people;
+    }
 
     ui.setRunning(true);
     ui.resetStats();
     ui.log(`Starting backup of user #${UID}`);
 
+    let finished = false;
     try {
+      // Profile name + the counts the site shows, used for the completeness check.
+      try {
+        const home = await fetchDoc(`/home/people/${UID}/home/`, ctx.signal);
+        const prof = parseProfile(home);
+        data.user.name = prof.name;
+        data.expected = prof.counts;
+      } catch (e) { if (isAbort(e)) throw e; ui.log('Could not read profile summary; skipping completeness check.', 'warn'); }
+
       for (let t = 0; t < tasks.length; t++) {
-        const task = tasks[t];
         ctx.check();
-
-        if (task.kind === 'shelf') {
-          const { shelf } = task;
-          ui.setStatus(`Reading “${shelf.label}”…`);
-          let count = 0;
-          try {
-            data.shelves[shelf.key] = await crawlPaged(
-              p => `/home/people/${UID}/manga/${shelf.tab}/?page=${p}`,
-              ctx, shelf.label,
-              (page, total, added) => {
-                count += added;
-                ui.setStat(shelf.key, count);
-                ui.setStatus(`Reading “${shelf.label}” — page ${page} of ${total}`);
-                progress(t, page / total);
-              },
-            );
-          } catch (e) {
-            if (isAbort(e)) throw e;
-            errors.push(`${shelf.label}: ${e.message}`);
-            ui.log(`${shelf.label} failed: ${e.message}`, 'error');
-            data.shelves[shelf.key] = data.shelves[shelf.key] || [];
-          }
-        }
-
-        if (task.kind === 'lists') {
-          ui.setStatus('Finding your custom lists…');
-          let lists = [];
-          try {
-            lists = await collectLists(ctx);
-          } catch (e) {
-            if (isAbort(e)) throw e;
-            errors.push(`List index: ${e.message}`);
-            ui.log(`Could not read list index: ${e.message}`, 'error');
-          }
-          ui.log(`Found ${lists.length} custom list${lists.length === 1 ? '' : 's'}`);
-          ui.setStat('lists', `0/${lists.length}`);
-
-          for (let i = 0; i < lists.length; i++) {
-            ctx.check();
-            const list = lists[i];
-            ui.setStatus(`List ${i + 1} of ${lists.length}: “${list.name}”`);
-            try {
-              const items = await crawlPaged(
-                p => `/home/mangalist/${list.id}/?page=${p}`,
-                ctx, list.name,
-                (page, total) => progress(t, (i + page / total) / lists.length),
-              );
-              data.lists.push({ ...list, count: items.length, items });
-            } catch (e) {
-              if (isAbort(e)) throw e;
-              errors.push(`List “${list.name}”: ${e.message}`);
-              ui.log(`List “${list.name}” failed: ${e.message}`, 'error');
-              data.lists.push({ ...list, count: 0, items: [], error: e.message });
-            }
-            ui.setStat('lists', `${i + 1}/${lists.length}`);
-            if (i < lists.length - 1) await sleep(ctx.delay, ctx.signal);
-          }
-        }
-        progress(t, 1);
+        const progress = f => ui.setProgress((t + Math.max(0, Math.min(1, f))) / tasks.length);
+        await tasks[t].run(progress);
+        progress(1);
       }
-
-      data.errors = errors;
-      const files = buildFiles(data);
-      const summary = summarize(data);
-      store.set(LAST_KEY, { at: data.exportedAt, ...summary });
-
-      if (!files.length) {
-        ui.setStatus('Nothing found to back up.');
-        ui.log('No items found. If your shelves are private, make sure you are logged in.', 'warn');
-      } else {
-        ui.setStatus(errors.length
-          ? `Done with ${errors.length} problem${errors.length > 1 ? 's' : ''} — ${summary.total} items saved`
-          : `Done — ${summary.total} items backed up`);
-        ui.showFiles(files, true);
-      }
-      ui.setProgress(1);
+      finished = true;
     } catch (e) {
-      data.errors = errors;
       data.partial = true;
-      const files = buildFiles(data);
-      if (isAbort(e)) {
-        ui.setStatus('Backup cancelled.');
-        ui.log('Cancelled by you.', 'warn');
+      if (isAbort(e)) { ui.log('Cancelled by you.', 'warn'); }
+      else { data.errors.push(e.message || String(e)); ui.log(e.message || String(e), 'error'); }
+    }
+
+    try {
+      data.checks = buildChecks(data);
+      const total = data.checks.reduce((n, r) => n + (Number.isFinite(r.saved) ? r.saved : 0), 0);
+      if (!total) {
+        ui.setStatus(finished ? 'Nothing found to back up.' : 'Backup stopped before anything was saved.');
+        if (finished) ui.log('No items found. If your shelves are private, make sure you are logged in.', 'warn');
       } else {
-        ui.setStatus('Backup stopped by an error.');
-        ui.log(e.message || String(e), 'error');
+        ui.setStatus('Building your Excel workbook…');
+        const blob = await Xlsx.build(buildSheets(data), { title: `Mangago backup of ${data.user.name || UID}` });
+        const who = (data.user.name || UID).replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 40);
+        const file = { blob, name: `mangago-backup-${who}-${today()}${data.partial ? '-partial' : ''}.xlsx`, count: total };
+        const missing = data.checks.filter(r => r.expected !== '' && r.saved < r.expected).length;
+        if (finished) {
+          store.set(LAST_KEY, { at: data.exportedAt, total });
+          ui.setStatus(data.errors.length
+            ? `Done with ${data.errors.length} problem${data.errors.length > 1 ? 's' : ''} — ${total} items saved`
+            : missing ? `Done — ${total} items saved (see Summary sheet: ${missing} section${missing > 1 ? 's' : ''} short)` : `Done — ${total} items backed up`);
+        } else {
+          ui.setStatus(controller.signal.aborted ? 'Backup cancelled — partial file ready.' : 'Backup stopped by an error — partial file ready.');
+        }
+        ui.showFile(file, finished);
       }
-      if (files.length) {
-        ui.log('You can still download what was collected so far.');
-        ui.showFiles(files, false);
-      }
+      if (finished) ui.setProgress(1);
+    } catch (e) {
+      ui.setStatus('Could not build the Excel file.');
+      ui.log(`Excel export failed: ${e.message}`, 'error');
     } finally {
       running = null;
       ui.setRunning(false);
       ui.refreshLast();
     }
-  }
-
-  function summarize(data) {
-    const shelves = Object.fromEntries(SHELVES.map(s => [s.key, (data.shelves[s.key] || []).length]));
-    const listItems = data.lists.reduce((n, l) => n + l.items.length, 0);
-    const shelfTotal = Object.values(shelves).reduce((a, b) => a + b, 0);
-    return { shelves, lists: data.lists.length, listItems, total: shelfTotal + listItems };
   }
 
   /* ==========================================================================
@@ -434,7 +1009,7 @@
     * { box-sizing: border-box; }
     .root {
       --bg: #ffffff; --bg2: #f6f5f3; --fg: #1d1b19; --muted: #6f6a64; --line: #e6e2dc;
-      --accent: #e8553a; --accent-fg: #fff; --ok: #2f8f5b; --warn: #b7791f; --err: #c53030;
+      --accent: #e8553a; --accent-fg: #fff; --warn: #b7791f; --err: #c53030;
       --shadow: 0 18px 50px rgba(20, 16, 12, .22), 0 2px 8px rgba(20, 16, 12, .08);
       font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
       color: var(--fg);
@@ -446,9 +1021,7 @@
       }
     }
     button { font: inherit; color: inherit; cursor: pointer; }
-    button:focus-visible, input:focus-visible + .chip, select:focus-visible, a:focus-visible {
-      outline: 2px solid var(--accent); outline-offset: 2px;
-    }
+    button:focus-visible, input:focus-visible + .chip, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
     .launcher {
       position: fixed; right: 20px; bottom: 20px; z-index: 2147483646;
@@ -465,7 +1038,7 @@
 
     .panel {
       position: fixed; right: 20px; bottom: 20px; z-index: 2147483647;
-      width: 360px; max-width: calc(100vw - 24px); max-height: calc(100vh - 40px);
+      width: 372px; max-width: calc(100vw - 24px); max-height: calc(100vh - 40px);
       display: flex; flex-direction: column; overflow: hidden;
       background: var(--bg); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow);
       transform-origin: bottom right; transition: transform .18s ease, opacity .18s ease;
@@ -473,17 +1046,18 @@
     .panel.hidden { opacity: 0; transform: scale(.96) translateY(8px); pointer-events: none; visibility: hidden; }
 
     header { display: flex; align-items: center; gap: 10px; padding: 14px 14px 12px 16px; border-bottom: 1px solid var(--line); }
-    .logo { width: 30px; height: 30px; border-radius: 8px; background: var(--accent); color: var(--accent-fg);
-      display: grid; place-items: center; flex: none; }
+    .logo { width: 30px; height: 30px; border-radius: 8px; background: var(--accent); color: var(--accent-fg); display: grid; place-items: center; flex: none; }
     .titles { flex: 1; min-width: 0; }
     .title { font-weight: 700; font-size: 14px; }
     .subtitle { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .icon-btn { border: 0; background: transparent; width: 30px; height: 30px; border-radius: 8px; color: var(--muted);
-      display: grid; place-items: center; }
+    .icon-btn { border: 0; background: transparent; width: 30px; height: 30px; border-radius: 8px; color: var(--muted); display: grid; place-items: center; }
     .icon-btn:hover { background: var(--bg2); color: var(--fg); }
 
     .body { padding: 14px 16px 16px; overflow-y: auto; display: grid; gap: 14px; }
-    .section-label { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 7px; }
+    .section-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 7px; }
+    .section-label { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+    .link-btn { border: 0; background: none; padding: 0; font-size: 11.5px; color: var(--muted); }
+    .link-btn:hover { color: var(--accent); }
 
     .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
     .choice { position: relative; }
@@ -494,13 +1068,12 @@
       transition: border-color .12s, background .12s;
     }
     .chip:hover { border-color: var(--muted); }
-    .box { width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid var(--muted); flex: none;
-      display: grid; place-items: center; }
+    .box { width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid var(--muted); flex: none; display: grid; place-items: center; }
     .box svg { opacity: 0; }
     .choice input:checked + .chip { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--bg)); }
     .choice input:checked + .chip .box { background: var(--accent); border-color: var(--accent); }
     .choice input:checked + .chip .box svg { opacity: 1; }
-    .choice input:disabled + .chip { opacity: .55; cursor: default; }
+    .choice input:disabled + .chip { opacity: .5; cursor: default; }
     .chip .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .chip .count { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
 
@@ -521,17 +1094,16 @@
     .progress { display: grid; gap: 7px; }
     .bar { height: 6px; background: var(--bg2); border-radius: 99px; overflow: hidden; }
     .bar > div { height: 100%; width: 0; background: var(--accent); border-radius: 99px; transition: width .3s ease; }
-    .status { font-size: 12.5px; color: var(--fg); min-height: 18px; }
+    .status { font-size: 12.5px; min-height: 18px; }
     .meta { font-size: 12px; color: var(--muted); }
 
-    .files { display: grid; gap: 6px; }
     .file {
-      display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px;
-      background: var(--bg); text-align: left; width: 100%;
+      display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 10px;
+      background: color-mix(in srgb, var(--accent) 7%, var(--bg)); text-align: left; width: 100%;
     }
-    .file:hover { border-color: var(--accent); }
-    .file .ext { font-size: 10px; font-weight: 700; padding: 3px 6px; border-radius: 5px; background: var(--bg2); color: var(--muted); flex: none; }
-    .file .fname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+    .file:hover { background: color-mix(in srgb, var(--accent) 13%, var(--bg)); }
+    .file .ext { font-size: 10px; font-weight: 700; padding: 3px 6px; border-radius: 5px; background: #1d6f42; color: #fff; flex: none; }
+    .file .fname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }
     .file .fcount { font-size: 11px; color: var(--muted); flex: none; }
 
     details { border-top: 1px solid var(--line); padding-top: 10px; }
@@ -564,19 +1136,19 @@
 
   const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  function choice(key, label) {
-    return `
-      <label class="choice">
+  const choice = (key, label, title = '') => `
+      <label class="choice"${title ? ` title="${escapeHtml(title)}"` : ''}>
         <input type="checkbox" data-pref="${key}">
         <span class="chip"><span class="box">${ICON_CHECK}</span><span class="name">${label}</span><span class="count" data-stat="${key}"></span></span>
       </label>`;
-  }
+
+  const SOURCE_KEYS = ['want', 'reading', 'read', 'lists', 'albums', 'photos', 'topics', 'favorites', 'people'];
 
   function buildUI() {
     const host = document.createElement('div');
     host.id = 'mangago-backup-root';
     const shadow = host.attachShadow({ mode: 'open' });
-    const name = profileName();
+    const name = parseProfile(document).name;
 
     shadow.innerHTML = `
       <style>${STYLES}</style>
@@ -595,7 +1167,10 @@
 
           <div class="body">
             <div>
-              <div class="section-label">Library</div>
+              <div class="section-head">
+                <span class="section-label">Manga</span>
+                <button class="link-btn toggle-all" type="button">Select none</button>
+              </div>
               <div class="choices">
                 ${choice('want', 'Want to Read')}
                 ${choice('reading', 'Reading')}
@@ -604,27 +1179,28 @@
               </div>
             </div>
 
-            <div class="row">
-              <div class="grow">
-                <div class="section-label">Format</div>
-                <div class="choices" style="grid-template-columns: 1fr 1fr">
-                  ${choice('csv', 'CSV')}
-                  ${choice('json', 'JSON')}
-                </div>
+            <div>
+              <div class="section-head"><span class="section-label">Community</span></div>
+              <div class="choices">
+                ${choice('albums', 'Albums')}
+                ${choice('photos', 'Album photos', 'Every photo in every album. Big albums take a while.')}
+                ${choice('topics', 'Topics & replies')}
+                ${choice('favorites', 'Favorites')}
+                ${choice('people', 'Following & fans')}
               </div>
             </div>
 
             <div class="row">
               <div class="grow">
-                <div class="section-label" style="margin:0">Speed</div>
-                <div class="meta">Gentle is kinder to Mangago's servers</div>
+                <div class="section-label">Speed</div>
+                <div class="meta">Gentle is kinder to Mangago</div>
               </div>
               <div class="seg" role="group" aria-label="Speed">
                 ${Object.entries(SPEEDS).map(([k, v]) => `<button type="button" data-speed="${k}">${v.label}</button>`).join('')}
               </div>
             </div>
 
-            <button class="primary start" type="button">${ICON_DL}<span>Start backup</span></button>
+            <button class="primary start" type="button">${ICON_DL}<span>Back up to Excel</span></button>
 
             <div class="progress" hidden>
               <div class="bar"><div></div></div>
@@ -642,9 +1218,9 @@
           </div>
 
           <footer>
-            <span>v${VERSION} · by <a href="https://twitter.com/epppyyy" target="_blank" rel="noopener">eppy</a></span>
+            <span>v${VERSION} · by <a href="${TWITTER_URL}" target="_blank" rel="noopener">eppy</a></span>
             <span class="links">
-              <a class="follow" href="https://twitter.com/epppyyy" target="_blank" rel="noopener" title="Follow eppy (@epppyyy) on Twitter">${ICON_TWITTER}<span>Follow on Twitter</span></a>
+              <a class="follow" href="${TWITTER_URL}" target="_blank" rel="noopener" title="Follow eppy (@epppyyy) on Twitter">${ICON_TWITTER}<span>Follow on Twitter</span></a>
               <a href="${REPO_URL}" target="_blank" rel="noopener">GitHub ↗</a>
             </span>
           </footer>
@@ -665,42 +1241,49 @@
     const filesEl = $('.files');
     const logEl = $('.log');
     const lastEl = $('.last');
+    const toggleAll = $('.toggle-all');
 
     const open = () => { panel.classList.remove('hidden'); launcher.classList.add('hidden'); startBtn.focus({ preventScroll: true }); };
     const close = () => { panel.classList.add('hidden'); launcher.classList.remove('hidden'); };
-
     launcher.addEventListener('click', open);
     $('.close').addEventListener('click', close);
     shadow.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
 
-    // Preferences
     const prefInputs = $$('input[data-pref]');
-    const syncStartEnabled = () => {
-      const anySource = ['want', 'reading', 'read', 'lists'].some(k => prefs[k]);
-      const anyFormat = prefs.csv || prefs.json;
-      startBtn.disabled = !running && !(anySource && anyFormat);
+    const sync = () => {
+      prefInputs.forEach(i => {
+        i.checked = !!prefs[i.dataset.pref];
+        if (i.dataset.pref === 'photos') i.disabled = !!running || !prefs.albums;
+        else i.disabled = !!running;
+      });
+      const any = SOURCE_KEYS.some(k => prefs[k] && (k !== 'photos' || prefs.albums));
+      startBtn.disabled = !running && !any;
+      toggleAll.textContent = SOURCE_KEYS.every(k => prefs[k]) ? 'Select none' : 'Select all';
+      toggleAll.disabled = !!running;
     };
-    prefInputs.forEach(input => {
-      input.checked = !!prefs[input.dataset.pref];
-      input.addEventListener('change', () => { prefs[input.dataset.pref] = input.checked; savePrefs(); syncStartEnabled(); });
+    prefInputs.forEach(input => input.addEventListener('change', () => { prefs[input.dataset.pref] = input.checked; savePrefs(); sync(); }));
+    toggleAll.addEventListener('click', () => {
+      const all = SOURCE_KEYS.every(k => prefs[k]);
+      SOURCE_KEYS.forEach(k => { prefs[k] = !all; });
+      savePrefs(); sync();
     });
+
     const speedBtns = $$('[data-speed]');
     const syncSpeed = () => speedBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.speed === prefs.speed)));
     speedBtns.forEach(b => b.addEventListener('click', () => { prefs.speed = b.dataset.speed; savePrefs(); syncSpeed(); }));
     syncSpeed();
-    syncStartEnabled();
+    sync();
 
     const ui = {
       open,
       setRunning(on) {
         launcher.classList.toggle('busy', on);
         startBtn.classList.toggle('cancel', on);
-        startLabel.textContent = on ? 'Cancel' : 'Start backup';
+        startLabel.textContent = on ? 'Cancel' : 'Back up to Excel';
         startBtn.querySelector('svg').style.display = on ? 'none' : '';
-        prefInputs.forEach(i => { i.disabled = on; });
         speedBtns.forEach(b => { b.disabled = on; });
         if (on) { progressEl.hidden = false; filesEl.hidden = true; filesEl.innerHTML = ''; }
-        syncStartEnabled();
+        sync();
       },
       setStatus(text) { statusEl.textContent = text; },
       setProgress(f) { barFill.style.width = `${Math.round(Math.max(0, Math.min(1, f)) * 100)}%`; },
@@ -721,25 +1304,22 @@
         logEl.scrollTop = logEl.scrollHeight;
         if (level === 'error') console.warn('[Mangago Backup]', msg);
       },
-      showFiles(files, autoDownload) {
+      showFile(file, autoDownload) {
         filesEl.innerHTML = '';
-        files.forEach(f => {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'file';
-          btn.title = `Download ${f.name}`;
-          btn.innerHTML = `<span class="ext">${escapeHtml(f.name.split('.').pop().toUpperCase())}</span>
-            <span class="fname">${escapeHtml(f.name)}</span><span class="fcount">${f.count} rows</span>${ICON_DL}`;
-          btn.addEventListener('click', () => download(f));
-          filesEl.appendChild(btn);
-        });
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'file';
+        btn.title = `Download ${file.name}`;
+        btn.innerHTML = `<span class="ext">XLSX</span><span class="fname">${escapeHtml(file.name)}</span><span class="fcount">${file.count.toLocaleString()} rows</span>${ICON_DL}`;
+        btn.addEventListener('click', () => download(file.blob, file.name));
+        filesEl.appendChild(btn);
         filesEl.hidden = false;
-        if (autoDownload) files.forEach((f, i) => setTimeout(() => download(f), i * 400));
+        if (autoDownload) download(file.blob, file.name);
       },
       refreshLast() {
         const last = store.get(LAST_KEY, null);
         if (!last) { lastEl.textContent = 'No backup made yet on this browser.'; return; }
-        lastEl.textContent = `Last backup ${timeAgo(last.at)} · ${last.total} items`;
+        lastEl.textContent = `Last backup ${timeAgo(last.at)} · ${Number(last.total).toLocaleString()} items`;
         lastEl.title = new Date(last.at).toLocaleString();
       },
     };
@@ -754,14 +1334,13 @@
   }
 
   function injectProfileButton(ui) {
-    // Keep the familiar entry point next to the profile name on the Home tab.
     const h1 = document.querySelector('.user-profile .info h1');
     if (!h1 || document.getElementById('mggb-inline')) return;
     const btn = document.createElement('button');
     btn.id = 'mggb-inline';
     btn.type = 'button';
     btn.textContent = '📦 Backup';
-    btn.title = 'Back up this library and its lists';
+    btn.title = 'Back up this profile to Excel';
     Object.assign(btn.style, {
       marginLeft: '12px', padding: '4px 10px', border: '0', borderRadius: '999px',
       background: '#e8553a', color: '#fff', font: '600 12px system-ui, sans-serif',
@@ -777,4 +1356,7 @@
 
   const ui = buildUI();
   injectProfileButton(ui);
+
+  // Test hook (harmless): lets the test suite reach the parsers.
+  window.__mangagoBackup = { parseProfile, parseShelfItem, parseListIndex, parseListMeta, parseListItem, parseAlbumIndex, parseAlbumPhotos, parseTopics, parseFavorites, parsePeople, normDate, richText, Xlsx };
 })();
