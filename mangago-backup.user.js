@@ -1456,6 +1456,55 @@
     if (running) { e.preventDefault(); e.returnValue = ''; }
   });
 
+  const parseProfileId = v => {
+    const t = String(v || '').trim();
+    return t.match(/\/home\/people\/(\d+)/)?.[1] || (/^\d{1,10}$/.test(t) ? t : '');
+  };
+
+  if (SITE && SITE.headless) {
+    // Website mode with its own interface: expose a small API instead of the floating panel.
+    const perPage = { manga1: 10, manga2: 10, manga3: 10, comment: 10, favorite: 20, followed: 60, fans: 60, photos: 18 };
+    window.MangagoBackup = {
+      version: VERSION,
+      parseId: parseProfileId,
+      /** Reads the profile's Home page (and album list) and reports what can be backed up. */
+      async analyze(id, signal) {
+        UID = parseProfileId(id);
+        if (!UID) throw new Error('That doesn’t look like a Mangago profile link.');
+        let home;
+        try { home = await fetchDoc(`/home/people/${UID}/home/`, signal); } catch (e) {
+          if (/HTTP 404/.test(e.message)) throw new Error('No public profile found at that link.');
+          throw e;
+        }
+        const prof = parseProfile(home);
+        if (!prof.name && !Object.keys(prof.counts).length) throw new Error('No public profile found at that link.');
+        const avatar = imgUrl(home.querySelector('.user-profile .pic img, .user-profile img'));
+        let photos = 0;
+        if (prof.counts.album) {
+          try {
+            const albumDoc = await fetchDoc(`/home/people/${UID}/album/?page=1`, signal);
+            photos = parseAlbumIndex(albumDoc).reduce((n, a) => n + (Number.isFinite(a.photoCount) ? a.photoCount : 0), 0);
+          } catch (e) { if (isAbort(e)) throw e; }
+        }
+        const c = { ...prof.counts, photos };
+        const pages = Object.entries(perPage).reduce((n, [k, per]) => n + Math.ceil((c[k] || 0) / per), 0) + (c.list || 0) + (c.album || 0) + 4;
+        return { id: UID, name: prof.name, avatar, counts: c, estimatedPages: pages };
+      },
+      /** Runs a backup. selection = { want, reading, read, lists, albums, photos, topics, favorites, people, speed }. */
+      run(id, selection, ui) {
+        UID = parseProfileId(id);
+        Object.assign(prefs, DEFAULT_PREFS, selection || {});
+        return runBackup({ getProfileId: () => UID, ...ui });
+      },
+      cancel() { running?.controller.abort(); },
+      isRunning: () => !!running,
+      download,
+      speeds: SPEEDS,
+    };
+    window.dispatchEvent(new Event('mangago-backup-ready'));
+    return;
+  }
+
   const ui = buildUI();
   if (!SITE) injectProfileButton(ui);
 

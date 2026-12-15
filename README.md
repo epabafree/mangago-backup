@@ -10,7 +10,7 @@ Mangago won't be around forever. This exists so years of reading history, notes 
 
 | | **Website** | **Userscript** |
 | --- | --- | --- |
-| Install | Nothing, just open [epabafree.github.io/mangago-backup](https://epabafree.github.io/mangago-backup/) | A userscript manager plus this script |
+| Install | Nothing. Open [epabafree.github.io/mangago-backup](https://epabafree.github.io/mangago-backup/), paste your profile link | A userscript manager plus this script |
 | What it can see | Public profile data | Everything, including private shelves (runs while you're logged in) |
 | Output | Same Excel workbook | Same Excel workbook |
 

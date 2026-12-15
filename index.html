@@ -3,278 +3,404 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mangago Backup by eppy: save your Mangago library to Excel</title>
-  <meta name="description" content="Free tool by eppy (@epppyyy) that backs up a Mangago profile (shelves, lists, albums, topics, favorites) into one Excel file. No install, no login.">
-  <meta property="og:title" content="Mangago Backup by eppy">
-  <meta property="og:description" content="Save your Mangago shelves, lists, albums and topics into one Excel file before they're gone. Free, no install.">
+  <title>Save your 🥭 before it’s gone · Mangago Backup by eppy</title>
+  <meta name="description" content="Back up a Mangago profile (shelves, lists, albums, topics, favorites) into one Excel file. Free, no login. Made by eppy (@epppyyy).">
+  <meta property="og:title" content="Save your 🥭 before it’s gone">
+  <meta property="og:description" content="Back up your Mangago shelves, lists, albums and topics into one Excel file. Free, no login. Made by @epppyyy.">
   <meta property="og:type" content="website">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:creator" content="@epppyyy">
   <meta name="author" content="eppy (@epppyyy)">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23e8553a'/%3E%3Cg fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19 9v10H5V9'/%3E%3Cpath d='M3.5 5h17v4h-17z'/%3E%3Cpath d='M10 13h4'/%3E%3C/g%3E%3C/svg%3E">
+  <meta name="theme-color" content="#2f2f3b">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🥭%3C/text%3E%3C/svg%3E">
   <style>
     :root {
-      --bg: #faf7f2; --surface: #ffffff; --ink: #1d1b19; --muted: #6f6a64; --line: #e8e2d9;
-      --accent: #e8553a; --accent-ink: #b8391f; --tw: #1DA1F2; --tw-dark: #0c8ad6;
-      --radius: 16px;
-      color-scheme: light dark;
-    }
-    @media (prefers-color-scheme: dark) {
-      :root { --bg: #141312; --surface: #1d1c1a; --ink: #f1eee9; --muted: #a39d95; --line: #2f2c29; --accent: #ff6e4f; --accent-ink: #ff8c72; }
+      --page: #3d4250; --bar: #2f2f3b; --card: #30323d; --well: #262731; --line: #4a4f5e;
+      --ink: #ececec; --muted: #bdbdbd; --dim: #9196a3;
+      --teal: #4cc9ac; --cyan: #01c8dd; --yellow: #fefd7e;
+      --tw: #1DA1F2; --tw-dark: #0c8ad6;
+      --font: Helvetica, "Helvetica Neue", Tahoma, Arial, sans-serif;
+      --emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+      color-scheme: dark;
     }
     * { box-sizing: border-box; }
-    html { -webkit-text-size-adjust: 100%; }
-    body {
-      margin: 0; background: var(--bg); color: var(--ink);
-      font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+    body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.55 var(--font); }
+    a { color: var(--cyan); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    a.mango, a.mango:hover, a.mango:focus { text-decoration: none !important; font-family: var(--emoji); }
+    button, input { font: inherit; }
+    .wrap { max-width: 660px; margin: 0 auto; padding: 0 20px; }
+
+    .bar { background: var(--bar); border-bottom: 2px solid var(--teal); }
+    .bar .wrap { display: flex; align-items: center; justify-content: space-between; height: 54px; max-width: 980px; }
+    .bar .logo { color: var(--ink); font-weight: 700; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+    .bar .logo .mango { font-size: 24px; line-height: 1; }
+    .bar .by { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+    .bar .by img { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; }
+    .bar .by a { color: var(--ink); font-weight: 700; }
+
+    .hero { padding: 64px 0 28px; text-align: center; }
+    h1 { margin: 0 -70px 10px; font-size: clamp(30px, 6.4vw, 46px); line-height: 1.1; letter-spacing: -.02em; font-weight: 700; color: #fff; }
+    h1 .mango { font-size: 1.05em; display: inline-block; transition: transform .2s ease; }
+    h1 .mango:hover { transform: rotate(-12deg) scale(1.08); }
+    h1 .gone { color: var(--yellow); }
+    .lede { margin: 0 auto; max-width: 30em; color: var(--muted); font-size: 16px; }
+
+    .tool { margin: 30px auto 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; text-align: left; box-shadow: 0 18px 50px rgba(0,0,0,.28); }
+    .url-row { display: flex; gap: 8px; }
+    .url-row input {
+      flex: 1; min-width: 0; padding: 13px 14px; border-radius: 8px; border: 1px solid var(--line);
+      background: var(--well); color: var(--ink); font-size: 15px; outline: none;
     }
-    a { color: inherit; }
-    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
-
-    /* Top bar */
-    .top { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
-    .top .wrap { display: flex; align-items: center; justify-content: space-between; height: 64px; gap: 16px; }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: -.01em; text-decoration: none; }
-    .brand .mark { width: 30px; height: 30px; border-radius: 8px; background: var(--accent); display: grid; place-items: center; color: #fff; }
-    .by { display: flex; align-items: center; gap: 12px; font-size: 14px; color: var(--muted); }
-    .by strong { color: var(--ink); }
-    .btn-tw {
-      display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 999px;
-      background: var(--tw); color: #fff; font-weight: 700; font-size: 14px; text-decoration: none; white-space: nowrap;
-      transition: background .15s ease, transform .15s ease; box-shadow: 0 2px 10px rgba(29, 161, 242, .25);
+    .url-row input::placeholder { color: var(--dim); }
+    .url-row input:focus { border-color: var(--teal); box-shadow: 0 0 0 3px rgba(76, 201, 172, .2); }
+    .btn {
+      border: 0; border-radius: 8px; padding: 0 18px; min-height: 46px; cursor: pointer; font-weight: 700; font-size: 15px;
+      background: var(--teal); color: #1d2a27; display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap;
     }
-    .btn-tw:hover { background: var(--tw-dark); transform: translateY(-1px); }
-    .btn-tw svg { width: 16px; height: 16px; }
-    .btn-tw.lg { padding: 13px 22px; font-size: 16px; }
-    .btn-tw.lg svg { width: 19px; height: 19px; }
-    .btn-ghost {
-      display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 999px;
-      border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-weight: 600; text-decoration: none;
+    .btn:hover { filter: brightness(1.07); }
+    .btn:disabled { opacity: .45; cursor: not-allowed; filter: none; }
+    .btn.big { width: 100%; font-size: 16px; min-height: 50px; }
+    .btn.ghost { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+    .btn.dl { background: var(--yellow); color: #2f2f3b; }
+    .hint { margin: 8px 2px 0; font-size: 13px; color: var(--dim); min-height: 20px; }
+    .hint.err { color: #ff8a8a; }
+
+    .spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgba(0,0,0,.2); border-top-color: #1d2a27; animation: spin .8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .found { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+    .who { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
+    .who img { width: 42px; height: 42px; border-radius: 6px; object-fit: cover; background: var(--well); }
+    .who .name { font-weight: 700; font-size: 16px; color: #fff; }
+    .who .sub { font-size: 13px; color: var(--dim); }
+    .sec-title { color: var(--teal); font-weight: 700; font-size: 13px; letter-spacing: .02em; margin: 14px 0 8px; display: flex; justify-content: space-between; align-items: baseline; }
+    .sec-title button { background: none; border: 0; color: var(--dim); font-size: 12.5px; cursor: pointer; padding: 0; }
+    .sec-title button:hover { color: var(--ink); }
+    .opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+    .opt { position: relative; }
+    .opt input { position: absolute; opacity: 0; pointer-events: none; }
+    .opt label {
+      display: flex; align-items: center; gap: 9px; padding: 9px 11px; border-radius: 8px; cursor: pointer; user-select: none;
+      background: var(--well); border: 1px solid transparent; transition: border-color .12s, background .12s;
     }
-    .btn-ghost:hover { border-color: var(--muted); }
-    .btn-accent {
-      display: inline-flex; align-items: center; gap: 8px; padding: 13px 22px; border-radius: 999px;
-      background: var(--accent); color: #fff; font-weight: 700; text-decoration: none;
-    }
-    .btn-accent:hover { filter: brightness(1.06); }
+    .opt label:hover { border-color: var(--line); }
+    .opt .box { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--dim); flex: none; display: grid; place-items: center; }
+    .opt .box svg { opacity: 0; }
+    .opt input:checked + label { border-color: rgba(76, 201, 172, .55); background: rgba(76, 201, 172, .08); }
+    .opt input:checked + label .box { background: var(--teal); border-color: var(--teal); }
+    .opt input:checked + label .box svg { opacity: 1; }
+    .opt input:disabled + label { opacity: .4; cursor: default; }
+    .opt input:focus-visible + label { outline: 2px solid var(--teal); outline-offset: 2px; }
+    .opt .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .opt .n { color: var(--yellow); font-size: 13px; font-variant-numeric: tabular-nums; }
+    .speed { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 14px 0; font-size: 13px; color: var(--dim); }
+    .seg { display: inline-flex; background: var(--well); border-radius: 8px; padding: 3px; }
+    .seg button { border: 0; background: transparent; color: var(--dim); padding: 5px 11px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+    .seg button[aria-pressed="true"] { background: var(--line); color: var(--ink); font-weight: 700; }
 
-    /* Hero */
-    .hero { padding: 56px 0 40px; }
-    .hero .wrap { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); grid-template-areas: "intro tool" "sheets tool"; grid-template-rows: auto 1fr; column-gap: 56px; row-gap: 0; align-items: start; }
-    .intro { grid-area: intro; } .sheets-wrap { grid-area: sheets; } .tool { grid-area: tool; }
-    code { word-break: break-all; font-size: .92em; }
-    .eyebrow { display: inline-flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
-    .pill { font-size: 12.5px; font-weight: 600; padding: 5px 11px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); color: var(--muted); }
-    h1 { font-size: clamp(36px, 5.2vw, 58px); line-height: 1.04; letter-spacing: -.035em; margin: 0 0 18px; font-weight: 850; }
-    h1 em { font-style: normal; color: var(--accent); }
-    .lede { font-size: 18px; color: var(--muted); max-width: 34em; margin: 0 0 26px; }
-    .credit {
-      display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: var(--radius);
-      background: var(--surface); border: 1px solid var(--line); max-width: 520px; margin-bottom: 30px; scroll-margin-top: 80px;
-    }
-    .avatar { width: 44px; height: 44px; border-radius: 50%; flex: none; display: grid; place-items: center; font-weight: 800; font-size: 19px; color: #fff;
-      background: linear-gradient(135deg, var(--accent), #f0a04b); }
-    .credit .who { flex: 1; min-width: 0; font-size: 14px; color: var(--muted); }
-    .credit .who strong { display: block; color: var(--ink); font-size: 15px; }
-    .sheets-label { font-size: 12px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; }
-    .sheets { display: flex; flex-wrap: wrap; gap: 7px; max-width: 560px; }
-    .sheet { font-size: 13px; padding: 6px 11px; border-radius: 8px; background: color-mix(in srgb, #1d6f42 10%, var(--surface)); border: 1px solid color-mix(in srgb, #1d6f42 25%, var(--line)); }
+    .progress { margin-top: 14px; }
+    .track { height: 6px; background: var(--well); border-radius: 99px; overflow: hidden; }
+    .fill { height: 100%; width: 0; background: var(--teal); transition: width .3s ease; }
+    .status { font-size: 13.5px; margin-top: 8px; color: var(--ink); }
+    .status.err { color: #ff8a8a; }
+    .row-btns { display: flex; gap: 8px; margin-top: 12px; }
+    .row-btns .btn { flex: 1; }
 
-    .tool { position: relative; }
-    .tool-card { border-radius: 18px; box-shadow: 0 30px 70px rgba(40, 25, 10, .14), 0 3px 10px rgba(40, 25, 10, .06); }
-    .notice { margin-bottom: 12px; padding: 12px 14px; border-radius: 12px; font-size: 14px; background: #fff4e5; color: #7a4b00; border: 1px solid #f3d19c; }
-    @media (prefers-color-scheme: dark) { .notice { background: #2c2210; color: #f3c879; border-color: #5b4520; } }
-    .tool-note { font-size: 13px; color: var(--muted); margin-top: 12px; text-align: center; }
+    .credit-inline { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 14px; font-size: 13px; color: var(--dim); }
+    .credit-inline img { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; }
+    .credit-inline a { color: var(--ink); font-weight: 700; }
 
-    /* Sections */
-    section.block { padding: 56px 0; border-top: 1px solid var(--line); }
-    h2 { font-size: clamp(26px, 3.2vw, 34px); letter-spacing: -.025em; line-height: 1.15; margin: 0 0 12px; font-weight: 800; }
-    .sub { color: var(--muted); margin: 0 0 30px; max-width: 40em; }
-    .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-    .step { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; }
-    .step .n { width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 800; display: grid; place-items: center; margin-bottom: 14px; font-size: 14px; }
-    .step h3 { margin: 0 0 6px; font-size: 17px; }
-    .step p { margin: 0; color: var(--muted); font-size: 15px; }
+    section.s { padding: 44px 0 6px; }
+    h2 { margin: 0 0 14px; color: var(--teal); font-size: 17px; font-weight: 700; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+    .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+    .steps li { display: flex; gap: 12px; align-items: flex-start; }
+    .steps .k { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--well); color: var(--yellow); font-weight: 700; font-size: 13px; display: grid; place-items: center; margin-top: 1px; }
+    .steps b { color: #fff; }
+    .steps span { color: var(--muted); }
+    .plain { color: var(--muted); margin: 0; }
+    .plain b { color: #fff; }
+    .gh { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; color: var(--ink); font-weight: 700; background: var(--card); border: 1px solid var(--line); padding: 10px 14px; border-radius: 8px; }
+    .gh:hover { text-decoration: none; border-color: var(--dim); }
+    .gh svg { width: 18px; height: 18px; }
 
-    .maker {
-      display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 28px; align-items: center;
-      background: linear-gradient(135deg, color-mix(in srgb, var(--tw) 10%, var(--surface)), var(--surface));
-      border: 1px solid color-mix(in srgb, var(--tw) 30%, var(--line)); border-radius: 22px; padding: 36px;
-    }
-    .maker .avatar { width: 96px; height: 96px; font-size: 40px; }
-    .maker h2 { margin-bottom: 8px; }
-    .maker p { color: var(--muted); margin: 0 0 20px; max-width: 38em; font-size: 17px; }
-    .maker .actions { display: flex; flex-wrap: wrap; gap: 10px; }
-    .handle { font-weight: 700; color: var(--tw); text-decoration: none; }
+    .maker { padding: 56px 0 30px; text-align: center; }
+    .maker img { width: 84px; height: 84px; border-radius: 50%; object-fit: cover; display: block; margin: 0 auto 12px; box-shadow: 0 0 0 3px var(--bar), 0 0 0 5px var(--teal); background: var(--well); }
+    .maker .line1 { font-size: 17px; color: #fff; }
+    .maker .line1 a { color: #fff; font-weight: 700; }
+    .maker .line2 { color: var(--muted); margin: 4px 0 16px; }
+    .follow { display: inline-flex; align-items: center; gap: 8px; background: var(--tw); color: #fff; font-weight: 700; padding: 11px 20px; border-radius: 999px; }
+    .follow:hover { background: var(--tw-dark); text-decoration: none; }
+    .follow svg { width: 17px; height: 17px; }
 
-    .script-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 28px; }
-    .script-card p { margin: 0; color: var(--muted); }
-    .script-card h3 { margin: 0 0 6px; font-size: 20px; }
+    footer { padding: 26px 0 40px; text-align: center; color: var(--dim); font-size: 12.5px; }
+    footer a { color: var(--muted); }
+    [hidden] { display: none !important; }
 
-    .faq { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-    .faq details { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
-    .faq summary { cursor: pointer; font-weight: 700; list-style: none; display: flex; justify-content: space-between; gap: 12px; }
-    .faq summary::-webkit-details-marker { display: none; }
-    .faq summary::after { content: '+'; color: var(--muted); font-weight: 400; font-size: 20px; line-height: 1; }
-    .faq details[open] summary::after { content: '–'; }
-    .faq p { margin: 10px 0 0; color: var(--muted); font-size: 15px; }
-
-    footer.site { padding: 36px 0 48px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
-    footer.site .wrap { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; }
-    footer.site a { color: var(--ink); }
-
-    @media (max-width: 900px) {
-      .hero .wrap { grid-template-columns: minmax(0, 1fr); grid-template-areas: "intro" "tool" "sheets"; grid-template-rows: none; row-gap: 28px; }
-      .credit { margin-bottom: 0; }
-      .steps, .faq { grid-template-columns: minmax(0, 1fr); }
-      .maker { grid-template-columns: minmax(0, 1fr); text-align: left; padding: 26px; }
-      .maker .avatar { width: 64px; height: 64px; font-size: 28px; }
-      .script-card { grid-template-columns: minmax(0, 1fr); }
-    }
-    @media (max-width: 560px) {
-      .wrap { padding: 0 16px; }
-      .by .label { display: none; }
-      .btn-tw .long { display: none; }
-      .hero { padding-top: 34px; }
+    @media (max-width: 800px) { h1 { margin-left: 0; margin-right: 0; } }
+    @media (max-width: 520px) {
+      .hero { padding-top: 44px; }
+      .opts { grid-template-columns: minmax(0, 1fr); }
+      .bar .by span.txt { display: none; }
     }
   </style>
 </head>
 <body>
-  <header class="top">
+  <header class="bar">
     <div class="wrap">
-      <a class="brand" href="./">
-        <span class="mark"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg></span>
-        Mangago Backup
-      </a>
-      <div class="by">
-        <span class="label">Made by <strong>eppy</strong></span>
-        <a class="btn-tw" href="https://x.com/epppyyy" target="_blank" rel="noopener" data-follow="header">
-          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.953 4.57a10 10 0 01-2.825.775 4.958 4.958 0 002.163-2.723c-.951.555-2.005.959-3.127 1.184a4.92 4.92 0 00-8.384 4.482C7.69 8.095 4.067 6.13 1.64 3.162a4.822 4.822 0 00-.666 2.475c0 1.71.87 3.213 2.188 4.096a4.904 4.904 0 01-2.228-.616v.06a4.923 4.923 0 003.946 4.827 4.996 4.996 0 01-2.212.085 4.936 4.936 0 004.604 3.417 9.867 9.867 0 01-6.102 2.105c-.39 0-.779-.023-1.17-.067a13.995 13.995 0 007.557 2.209c9.053 0 13.998-7.496 13.998-13.985 0-.21 0-.42-.015-.63A9.935 9.935 0 0024 4.59z"/></svg>
-          <span>Follow <span class="long">@epppyyy</span></span>
-        </a>
-      </div>
+      <span class="logo"><a class="mango" href="https://www.mangago.me" target="_blank" rel="noopener" title="Mangago">🥭</a> backup</span>
+      <span class="by"><span class="txt">made by</span><img class="av" alt="" width="26" height="26"><a href="https://x.com/epppyyy" target="_blank" rel="noopener">@epppyyy</a></span>
     </div>
   </header>
 
-  <main>
+  <main class="wrap">
     <section class="hero">
-      <div class="wrap">
-        <div class="intro">
-          <div class="eyebrow"><span class="pill">Free</span><span class="pill">No install</span><span class="pill">No login</span><span class="pill">Open source</span></div>
-          <h1>Save your Mangago <em>before it’s gone.</em></h1>
-          <p class="lede">Paste a profile link and get the whole library in one Excel file: shelves, custom lists, albums and every photo link, topics and replies, favorites, and who follows who.</p>
+      <h1>Save your <a class="mango" href="https://www.mangago.me" target="_blank" rel="noopener" title="Mangago">🥭</a> before it’s <span class="gone">gone.</span></h1>
+      <p class="lede">Your shelves, lists, albums and topics, saved into one Excel file.</p>
 
-          <div class="credit">
-            <div class="avatar" aria-hidden="true">e</div>
-            <div class="who"><strong>Built by eppy</strong>Follow <a class="handle" href="https://x.com/epppyyy" target="_blank" rel="noopener">@epppyyy</a> for updates and new tools</div>
-            <a class="btn-tw" href="https://x.com/epppyyy" target="_blank" rel="noopener" data-follow="hero">
-              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.953 4.57a10 10 0 01-2.825.775 4.958 4.958 0 002.163-2.723c-.951.555-2.005.959-3.127 1.184a4.92 4.92 0 00-8.384 4.482C7.69 8.095 4.067 6.13 1.64 3.162a4.822 4.822 0 00-.666 2.475c0 1.71.87 3.213 2.188 4.096a4.904 4.904 0 01-2.228-.616v.06a4.923 4.923 0 003.946 4.827 4.996 4.996 0 01-2.212.085 4.936 4.936 0 004.604 3.417 9.867 9.867 0 01-6.102 2.105c-.39 0-.779-.023-1.17-.067a13.995 13.995 0 007.557 2.209c9.053 0 13.998-7.496 13.998-13.985 0-.21 0-.42-.015-.63A9.935 9.935 0 0024 4.59z"/></svg>
-              <span>Follow</span>
-            </a>
-          </div>
-        </div>
+      <div class="tool" id="tool">
+        <form class="url-row" id="url-form" autocomplete="off">
+          <input id="url" type="text" inputmode="url" spellcheck="false" placeholder="Paste your profile link" aria-label="Mangago profile link">
+          <button class="btn" id="check" type="submit">Check</button>
+        </form>
+        <div class="hint" id="hint">Like mangago.me/home/people/1234567/home/</div>
 
-        <div class="sheets-wrap">
-          <div class="sheets-label">Your workbook gets a sheet for</div>
-          <div class="sheets">
-            <span class="sheet">Summary &amp; completeness check</span><span class="sheet">Library</span><span class="sheet">Lists</span>
-            <span class="sheet">List Items</span><span class="sheet">Albums</span><span class="sheet">Album Photos</span>
-            <span class="sheet">Topics</span><span class="sheet">Topic Replies</span><span class="sheet">Favorites</span><span class="sheet">People</span>
+        <div class="found" id="found" hidden>
+          <div class="who">
+            <img id="who-img" alt="">
+            <div><div class="name" id="who-name"></div><div class="sub" id="who-sub"></div></div>
           </div>
-        </div>
 
-        <div class="tool">
-          <div class="notice" id="proxy-notice" hidden>
-            This website isn’t connected to its proxy yet, so backups won’t run here. You can still use the <a href="#userscript">userscript</a>.
+          <div class="sec-title"><span>Manga</span><button type="button" id="toggle-all">Select none</button></div>
+          <div class="opts" id="opts-manga"></div>
+          <div class="sec-title"><span>Community</span></div>
+          <div class="opts" id="opts-community"></div>
+
+          <div class="speed">
+            <span id="eta"></span>
+            <div class="seg" id="speed" role="group" aria-label="Speed"></div>
           </div>
-          <div class="tool-card" id="tool"></div>
-          <p class="tool-note">Runs in your browser. Nothing is stored on any server.</p>
+
+          <button class="btn big" id="go" type="button">Back up to Excel</button>
+
+          <div class="progress" id="progress" hidden>
+            <div class="track"><div class="fill" id="fill"></div></div>
+            <div class="status" id="status" aria-live="polite"></div>
+            <div class="row-btns" id="after" hidden></div>
+          </div>
         </div>
       </div>
+      <div class="credit-inline"><img class="av" alt="" width="20" height="20">made by <a href="https://x.com/epppyyy" target="_blank" rel="noopener">@epppyyy</a> · consider a follow</div>
     </section>
 
-    <section class="block">
-      <div class="wrap">
-        <h2>How it works</h2>
-        <p class="sub">Three steps, usually a few minutes. Big albums take longer, because every 18 photos is another page to read.</p>
-        <div class="steps">
-          <div class="step"><div class="n">1</div><h3>Copy your profile link</h3><p>Open your Mangago profile and copy the address. It looks like <code>mangago.me/home/people/1234567/home/</code>.</p></div>
-          <div class="step"><div class="n">2</div><h3>Pick what to save</h3><p>Everything is ticked by default. Untick <b>Album photos</b> if you just want a quick run.</p></div>
-          <div class="step"><div class="n">3</div><h3>Download your Excel file</h3><p>One <code>.xlsx</code> file with a sheet for each section. Keep it somewhere safe, like your Drive or a USB stick.</p></div>
-        </div>
-      </div>
+    <section class="s" id="how">
+      <h2>How it works</h2>
+      <ol class="steps">
+        <li><span class="k">1</span><div><b>Paste your profile link.</b> <span>Open your profile on <a class="mango" href="https://www.mangago.me" target="_blank" rel="noopener">🥭</a>, copy the address and paste it above.</span></div></li>
+        <li><span class="k">2</span><div><b>Pick what to save.</b> <span>It shows everything on the profile. Untick anything you don’t need.</span></div></li>
+        <li><span class="k">3</span><div><b>Download one Excel file.</b> <span>A sheet for every section, with links, dates and a check that nothing was missed.</span></div></li>
+      </ol>
     </section>
 
-    <section class="block">
-      <div class="wrap">
-        <div class="maker">
-          <div class="avatar" aria-hidden="true">e</div>
-          <div>
-            <h2>Hi, I’m eppy 👋</h2>
-            <p>I made this so years of reading history, lists and albums don’t disappear if Mangago ever shuts down. It’s free and always will be. If it saved your library, a follow on Twitter means a lot, and that’s where I post updates and new tools.</p>
-            <div class="actions">
-              <a class="btn-tw lg" href="https://x.com/epppyyy" target="_blank" rel="noopener" data-follow="maker">
-                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.953 4.57a10 10 0 01-2.825.775 4.958 4.958 0 002.163-2.723c-.951.555-2.005.959-3.127 1.184a4.92 4.92 0 00-8.384 4.482C7.69 8.095 4.067 6.13 1.64 3.162a4.822 4.822 0 00-.666 2.475c0 1.71.87 3.213 2.188 4.096a4.904 4.904 0 01-2.228-.616v.06a4.923 4.923 0 003.946 4.827 4.996 4.996 0 01-2.212.085 4.936 4.936 0 004.604 3.417 9.867 9.867 0 01-6.102 2.105c-.39 0-.779-.023-1.17-.067a13.995 13.995 0 007.557 2.209c9.053 0 13.998-7.496 13.998-13.985 0-.21 0-.42-.015-.63A9.935 9.935 0 0024 4.59z"/></svg>
-                <span>Follow @epppyyy on Twitter</span>
-              </a>
-              <a class="btn-ghost" href="https://github.com/epabafree/mangago-backup" target="_blank" rel="noopener">★ Star on GitHub</a>
-            </div>
-          </div>
-        </div>
-      </div>
+    <section class="s" id="security">
+      <h2>Security</h2>
+      <p class="plain"><b>None of your information is taken.</b> No login, no password, no account. It only reads public pages, and your file is built right here in your browser. Nothing is stored anywhere.</p>
     </section>
 
-    <section class="block" id="userscript">
-      <div class="wrap">
-        <div class="script-card">
-          <div>
-            <h3>Want your private shelves too?</h3>
-            <p>This website can only see what anyone can see on your public profile. To back up <b>everything</b>, including private shelves, install the free userscript. It runs on Mangago while you’re logged in and makes the same Excel file.</p>
-          </div>
-          <a class="btn-accent" href="https://github.com/epabafree/mangago-backup/raw/main/mangago-backup.user.js">Install the userscript</a>
-        </div>
-      </div>
+    <section class="s" id="private">
+      <h2>Private profile?</h2>
+      <p class="plain">This page can only see what’s public. To save private shelves too, use the free userscript. It runs on <a class="mango" href="https://www.mangago.me" target="_blank" rel="noopener">🥭</a> while you’re logged in and makes the same file.</p>
+      <a class="gh" href="https://github.com/epabafree/mangago-backup#install-the-userscript" target="_blank" rel="noopener">
+        <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+        Get the userscript on GitHub
+      </a>
     </section>
 
-    <section class="block">
-      <div class="wrap">
-        <h2>Questions</h2>
-        <p class="sub">Short answers to the usual ones.</p>
-        <div class="faq">
-          <details><summary>Do you need my password?</summary><p>No, never. The website only reads public profile pages, the same ones anyone can open without logging in. Don’t give your Mangago password to any site that asks for it.</p></details>
-          <details><summary>Is my data stored anywhere?</summary><p>No. Pages pass through a small proxy on their way to your browser, and the Excel file is built right on your device. Nothing is saved on a server.</p></details>
-          <details><summary>Why is something missing?</summary><p>Check the Summary sheet. It compares what was saved with the counts on the profile. Private shelves only show up with the userscript. Otherwise, try again later.</p></details>
-          <details><summary>Does it save the images themselves?</summary><p>It saves the link to every cover and album photo. Downloading the image files is planned for the userscript.</p></details>
-          <details><summary>It says Mangago refused the request.</summary><p>Mangago sometimes blocks lots of traffic coming from one server. Wait a bit and try again, or use the userscript, which runs from your own browser.</p></details>
-          <details><summary>Can I back up someone else’s profile?</summary><p>Only what’s public on it, same as viewing their page. Please use it for your own library or with permission.</p></details>
-        </div>
-      </div>
+    <section class="maker">
+      <img class="av" alt="eppy’s profile picture" width="84" height="84">
+      <div class="line1">Made by <a href="https://x.com/epppyyy" target="_blank" rel="noopener">eppy</a></div>
+      <div class="line2">If this saved your library, consider a follow.</div>
+      <a class="follow" href="https://x.com/epppyyy" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.953 4.57a10 10 0 01-2.825.775 4.958 4.958 0 002.163-2.723c-.951.555-2.005.959-3.127 1.184a4.92 4.92 0 00-8.384 4.482C7.69 8.095 4.067 6.13 1.64 3.162a4.822 4.822 0 00-.666 2.475c0 1.71.87 3.213 2.188 4.096a4.904 4.904 0 01-2.228-.616v.06a4.923 4.923 0 003.946 4.827 4.996 4.996 0 01-2.212.085 4.936 4.936 0 004.604 3.417 9.867 9.867 0 01-6.102 2.105c-.39 0-.779-.023-1.17-.067a13.995 13.995 0 007.557 2.209c9.053 0 13.998-7.496 13.998-13.985 0-.21 0-.42-.015-.63A9.935 9.935 0 0024 4.59z"/></svg>
+        Follow @epppyyy
+      </a>
     </section>
   </main>
 
-  <footer class="site">
-    <div class="wrap">
-      <div>Made by <a href="https://x.com/epppyyy" target="_blank" rel="noopener"><strong>eppy (@epppyyy)</strong></a> · <a href="https://github.com/epabafree/mangago-backup" target="_blank" rel="noopener">Open source on GitHub</a> · MIT license</div>
-      <div>Not affiliated with or endorsed by Mangago.</div>
-    </div>
+  <footer>
+    Free and open source · <a href="https://github.com/epabafree/mangago-backup" target="_blank" rel="noopener">GitHub</a> · Not affiliated with Mangago
   </footer>
 
   <script>
-    // The proxy is a small Cloudflare Worker (see worker/ in the repo).
-    // Paste its URL here after deploying it. ?proxy=... in the address overrides it for testing.
+    // The proxy is a small Cloudflare Worker (see worker/). ?proxy=... overrides it for testing.
     var MANGAGO_BACKUP_PROXY = '';
+    var params = new URLSearchParams(location.search);
+    window.__MGGB_SITE__ = { proxy: params.get('proxy') || MANGAGO_BACKUP_PROXY, headless: true };
 
-    (function () {
-      var params = new URLSearchParams(location.search);
-      var proxy = params.get('proxy') || MANGAGO_BACKUP_PROXY;
-      if (!proxy) document.getElementById('proxy-notice').hidden = false;
-      window.__MGGB_SITE__ = {
-        proxy: proxy || 'about:blank',
-        mount: document.getElementById('tool'),
-        initialProfile: params.get('u') || params.get('profile') || '',
-      };
-    })();
+    // eppy's X profile picture, with a soft fallback if it can't load.
+    var AVATAR = 'https://unavatar.io/x/epppyyy';
+    var FALLBACK = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 80'%3E%3Crect width='80' height='80' fill='%234cc9ac'/%3E%3Ctext x='40' y='54' text-anchor='middle' font-family='Helvetica' font-weight='700' font-size='40' fill='%232f2f3b'%3Ee%3C/text%3E%3C/svg%3E";
+    document.querySelectorAll('img.av').forEach(function (img) {
+      img.onerror = function () { img.onerror = null; img.src = FALLBACK; };
+      img.src = AVATAR;
+    });
   </script>
   <script src="mangago-backup.user.js"></script>
+  <script>
+  (function () {
+    var API = window.MangagoBackup;
+    var $ = function (id) { return document.getElementById(id); };
+    var CHECK = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#1d2a27" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+    var OPTIONS = {
+      manga: [['want', 'Want to Read', 'manga1'], ['reading', 'Reading', 'manga2'], ['read', 'Already Read', 'manga3'], ['lists', 'Custom lists', 'list']],
+      community: [['albums', 'Albums', 'album'], ['photos', 'Album photos', 'photos'], ['topics', 'Topics & replies', 'comment'], ['favorites', 'Favorites', 'favorite'], ['people', 'Following & fans', 'people']],
+    };
+    var state = { profile: null, speed: 'normal', analyzing: null };
+    var fmt = function (n) { return (n || 0).toLocaleString(); };
+    var proxyOn = !!window.__MGGB_SITE__.proxy;
+
+    if (!proxyOn) {
+      $('hint').textContent = 'This page isn’t connected yet. Use the userscript for now (see below).';
+      $('hint').className = 'hint err';
+      $('check').disabled = true;
+    }
+
+    Object.keys(API.speeds).forEach(function (k) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.textContent = API.speeds[k].label; b.dataset.k = k;
+      b.onclick = function () { state.speed = k; syncSpeed(); updateEta(); };
+      $('speed').appendChild(b);
+    });
+    function syncSpeed() { [].forEach.call($('speed').children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.k === state.speed)); }); }
+    syncSpeed();
+
+    function countFor(c, key) { return key === 'people' ? (c.followed || 0) + (c.fans || 0) : (c[key] || 0); }
+    function knownFor(c, key) { return key === 'people' ? ('followed' in c || 'fans' in c) : (key in c); }
+
+    function buildOpts(group, counts) {
+      var box = $('opts-' + group); box.innerHTML = '';
+      OPTIONS[group].forEach(function (o) {
+        var n = countFor(counts, o[2]), known = knownFor(counts, o[2]);
+        var empty = known && n === 0;
+        var div = document.createElement('div'); div.className = 'opt';
+        div.innerHTML = '<input type="checkbox" id="o-' + o[0] + '"' + (empty ? ' disabled data-empty="1"' : ' checked') + '>' +
+          '<label for="o-' + o[0] + '"><span class="box">' + CHECK + '</span><span class="t">' + o[1] + '</span><span class="n">' + (known ? fmt(n) : '') + '</span></label>';
+        div.querySelector('input').onchange = function () { syncOpts(); updateEta(); };
+        box.appendChild(div);
+      });
+    }
+    function inputs() { return [].slice.call(document.querySelectorAll('.opt input')); }
+    function usable(i) { return !i.dataset.empty; }
+    function syncOpts() {
+      var albums = $('o-albums'), photos = $('o-photos');
+      if (albums && photos && usable(photos)) { photos.disabled = !albums.checked; }
+      var on = inputs().filter(function (i) { return i.checked && !i.disabled; });
+      $('go').disabled = !on.length;
+      $('toggle-all').textContent = inputs().filter(usable).every(function (i) { return i.checked; }) ? 'Select none' : 'Select all';
+    }
+    $('toggle-all').onclick = function () {
+      var list = inputs().filter(usable), all = list.every(function (i) { return i.checked; });
+      list.forEach(function (i) { i.checked = !all; });
+      syncOpts(); updateEta();
+    };
+
+    function selection() {
+      var sel = { speed: state.speed };
+      inputs().forEach(function (i) { sel[i.id.slice(2)] = i.checked && !i.disabled; });
+      return sel;
+    }
+    function updateEta() {
+      if (!state.profile) return;
+      var c = state.profile.counts, s = selection(), per = API.speeds[state.speed].delay / 1000 + 0.7;
+      var pages = 1;
+      if (s.want) pages += Math.ceil((c.manga1 || 0) / 10);
+      if (s.reading) pages += Math.ceil((c.manga2 || 0) / 10);
+      if (s.read) pages += Math.ceil((c.manga3 || 0) / 10);
+      if (s.lists) pages += (c.list || 0) * 2 + 1;
+      if (s.albums) pages += 1 + (s.photos ? Math.ceil((c.photos || 0) / 18) + (c.album || 0) : 0);
+      if (s.topics) pages += Math.ceil((c.comment || 0) / 10);
+      if (s.favorites) pages += Math.ceil((c.favorite || 0) / 20);
+      if (s.people) pages += 2;
+      var mins = Math.max(1, Math.round(pages * per / 60));
+      $('eta').textContent = 'About ' + mins + ' min';
+    }
+
+    $('url').addEventListener('input', function () {
+      if (!proxyOn) return;
+      var v = $('url').value.trim(), ok = !!API.parseId(v);
+      $('hint').className = 'hint' + (v && !ok ? ' err' : '');
+      $('hint').textContent = !v ? 'Like mangago.me/home/people/1234567/home/' : ok ? 'Press Check to see what’s on this profile' : 'That doesn’t look like a profile link. It should contain /home/people/ and a number.';
+    });
+    $('url').addEventListener('paste', function () { setTimeout(function () { if (proxyOn && API.parseId($('url').value)) $('url-form').requestSubmit(); }, 0); });
+
+    $('url-form').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      if (!proxyOn || API.isRunning()) return;
+      var id = API.parseId($('url').value);
+      if (!id) { $('hint').className = 'hint err'; $('hint').textContent = 'Paste a link like mangago.me/home/people/1234567/home/'; return; }
+      if (state.analyzing) state.analyzing.abort();
+      var ctrl = state.analyzing = new AbortController();
+      $('check').disabled = true; $('check').innerHTML = '<span class="spin"></span>';
+      $('hint').className = 'hint'; $('hint').textContent = 'Looking at the profile…';
+      try {
+        var p = await API.analyze(id, ctrl.signal);
+        state.profile = p;
+        var c = p.counts;
+        $('who-name').textContent = p.name || ('User #' + p.id);
+        $('who-sub').textContent = fmt((c.manga1 || 0) + (c.manga2 || 0) + (c.manga3 || 0)) + ' manga · ' + fmt(c.list) + ' lists · ' + fmt(c.album) + ' albums';
+        var img = $('who-img'); img.hidden = !p.avatar; if (p.avatar) img.src = p.avatar;
+        buildOpts('manga', c); buildOpts('community', c);
+        syncOpts(); updateEta();
+        $('found').hidden = false; $('progress').hidden = true;
+        $('hint').textContent = 'Found it. Choose what to save, then back up.';
+      } catch (err) {
+        if (err.name === 'AbortError') return;
+        $('found').hidden = true;
+        $('hint').className = 'hint err';
+        $('hint').textContent = err.message || 'Something went wrong. Try again.';
+      } finally {
+        $('check').disabled = false; $('check').textContent = 'Check';
+      }
+    });
+
+    var file = null;
+    $('go').onclick = function () {
+      if (API.isRunning()) { API.cancel(); return; }
+      file = null;
+      API.run(state.profile.id, selection(), ui);
+    };
+
+    var ui = {
+      setRunning: function (on) {
+        $('go').textContent = on ? 'Cancel' : 'Back up to Excel';
+        $('go').className = 'btn big' + (on ? ' ghost' : '');
+        $('url').disabled = on; $('check').disabled = on;
+        inputs().forEach(function (i) { if (usable(i)) i.disabled = on; });
+        $('toggle-all').disabled = on;
+        [].forEach.call($('speed').children, function (b) { b.disabled = on; });
+        if (on) { $('go').disabled = false; $('progress').hidden = false; $('after').hidden = true; $('after').innerHTML = ''; }
+        else syncOpts();
+      },
+      setStatus: function (t) { $('status').textContent = t; $('status').className = 'status' + (/refused|stopped|No public|Could not|failed/i.test(t) ? ' err' : ''); },
+      setProgress: function (f) { $('fill').style.width = Math.round(Math.max(0, Math.min(1, f)) * 100) + '%'; },
+      resetStats: function () { ui.setProgress(0); },
+      setStat: function () {}, log: function () {}, setUser: function () {}, refreshLast: function () {},
+      showFile: function (f, auto) {
+        file = f;
+        var a = $('after'); a.innerHTML = ''; a.hidden = false;
+        var dl = document.createElement('button');
+        dl.type = 'button'; dl.className = 'btn dl'; dl.textContent = auto ? 'Download again' : 'Download what was saved';
+        dl.onclick = function () { API.download(file.blob, file.name); };
+        a.appendChild(dl);
+        if (auto) API.download(f.blob, f.name);
+      },
+    };
+    window.addEventListener('beforeunload', function (e) { if (API.isRunning()) { e.preventDefault(); e.returnValue = ''; } });
+
+    var pre = params.get('u') || params.get('profile');
+    if (pre) { $('url').value = pre; $('url').dispatchEvent(new Event('input')); if (proxyOn) $('url-form').requestSubmit(); }
+  })();
+  </script>
 </body>
 </html>
