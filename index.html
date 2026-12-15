@@ -234,7 +234,7 @@
 
   <script>
     // The proxy is a small Cloudflare Worker (see worker/). ?proxy=... overrides it for testing.
-    var MANGAGO_BACKUP_PROXY = '';
+    var MANGAGO_BACKUP_PROXY = 'https://mangago-backup.epsit-ghodke.workers.dev';
     var params = new URLSearchParams(location.search);
     window.__MGGB_SITE__ = { proxy: params.get('proxy') || MANGAGO_BACKUP_PROXY, headless: true };
 
