@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.1.0 — 2026-12-15
+
+- **New website:** back up any public profile at epabafree.github.io/mangago-backup with no install. It runs the same engine as the userscript.
+- **One Excel file** instead of separate CSV/JSON downloads, with a sheet for each section, a Summary sheet, frozen headers, filters and clickable links.
+- **New: albums and every photo in them** (caption, photo page, full-size image link).
+- **New: topics you've posted, with their replies.**
+- **New: favorites, following and followers.**
+- **Shelves now include** your tags, personal notes, rating label, publication status and release year.
+- **Custom lists fixed:** list entries are now read correctly (author, genres, site score, the list's note per entry, date added), including albums saved in lists. List descriptions and created/updated dates are saved too.
+- Completeness check on the Summary sheet compares saved counts with your profile's counts.
+- Emoji in titles, notes and comments are restored instead of dropped.
+- Dates in every format Mangago uses are converted to sortable `YYYY-MM-DD HH:MM`.
+- Sidebar widgets are no longer picked up as your own data.
+
 ## 3.0.0 — 2026-12-12
 
 First public release.

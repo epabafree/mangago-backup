@@ -1,0 +1,7 @@
+name = "mangago-backup"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+# Only these websites may use the proxy. Add more separated by commas.
+ALLOWED_ORIGINS = "https://epabafree.github.io"
